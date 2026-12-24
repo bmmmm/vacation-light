@@ -1,0 +1,14 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Vacation Light",
+        "description": "Lets your lamps behave as if somebody were at home. Nothing is switched yet: add the card \"Vacation Light\" to a dashboard and choose rooms and lamps there."
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": { "active": { "name": "Vacation" } },
+    "button": { "stop": { "name": "End vacation" } }
+  }
+}

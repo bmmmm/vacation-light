@@ -1,0 +1,2 @@
+# This test holds invented addresses to prove that its own check can fail.
+tests/test_general.py

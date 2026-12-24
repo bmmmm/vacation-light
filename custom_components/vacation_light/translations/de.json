@@ -1,0 +1,14 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Urlaubslicht",
+        "description": "Lässt deine Lampen so leuchten, als wäre jemand zu Hause. Noch wird nichts geschaltet: Füge einem Dashboard die Karte „Urlaubslicht“ hinzu und wähle dort Räume und Lampen."
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": { "active": { "name": "Urlaub" } },
+    "button": { "stop": { "name": "Urlaub beenden" } }
+  }
+}
