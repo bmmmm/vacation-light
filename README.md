@@ -6,7 +6,8 @@ room to room, gets dimmer and warmer towards bedtime and, if you like, a slow
 wave runs through the lamps. You see every evening in a simulator before a
 single lamp is switched.
 
-Status: 0.1.0, private, tried once for a few minutes with three real lamps.
+Status: 0.1.0, an early version. It has played a plan with real lamps in one home,
+but no vacation of several days yet.
 
 ## How it works
 
@@ -66,8 +67,11 @@ yours is in this repository.
 Tested with Home Assistant 2026.10.4 (player, permissions, storage) and
 2026.12.3 (set up from scratch in Chrome, with invented homes and lamps).
 
-1. Copy `custom_components/vacation_light` to `custom_components` in the
-   configuration directory of Home Assistant and restart.
+1. With [HACS](https://www.hacs.xyz/): open the menu "Custom repositories", add
+   `https://github.com/bmmmm/vacation-light` as "Integration", download "Vacation
+   Light" and restart Home Assistant. Without HACS: copy
+   `custom_components/vacation_light` to `custom_components` in the configuration
+   directory of Home Assistant and restart.
 2. Settings → Devices & services → Add integration → "Vacation Light".
 3. Reload the page and add the card "Vacation Light" to a dashboard, best in a
    view of the type "Panel" (`type: custom:vacation-light-card`).
@@ -164,8 +168,7 @@ everybody.
 node --test tests/
 
 uv venv --python 3.14
-uv pip install pytest-homeassistant-custom-component==0.13.375 pytest-timeout \
-  habluetooth==7.1.2 home-assistant-frontend==20260930.5
+uv pip install -r tests/requirements.txt
 uv run --no-project pytest
 
 tests/browser/run.sh custom_components
@@ -182,3 +185,10 @@ A plan is `{lamps: [entity_id], nights: [{date, commands}]}`. A command is
 `[seconds after midnight, index of the lamp, transition, brightness, color]`,
 with brightness 0 for off and a color that is kelvin, `[hue, saturation]` or
 `null`.
+
+The icon is drawn in `docs/icon.svg`;
+`custom_components/vacation_light/brand/icon.png` is made from it, 256 pixels wide.
+
+## License
+
+GPL-3.0-or-later — see [LICENSE](LICENSE).

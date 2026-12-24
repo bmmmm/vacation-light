@@ -17,7 +17,7 @@ PRIVATE = re.compile(r"\b(?:10|127|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,
 
 
 def test_the_code_names_no_entity_and_no_address() -> None:
-    files = [p for p in COMPONENT.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    files = [p for p in COMPONENT.rglob("*") if p.is_file() and p.suffix != ".png" and "__pycache__" not in p.parts]
     assert len(files) > 10
     for path in files:
         text = path.read_text()

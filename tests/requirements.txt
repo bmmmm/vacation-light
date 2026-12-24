@@ -1,0 +1,5 @@
+# These belong together: the first one brings Home Assistant, which needs exactly these versions of the other two.
+pytest-homeassistant-custom-component==0.13.375
+habluetooth==7.1.2
+home-assistant-frontend==20260930.5
+pytest-timeout

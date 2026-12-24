@@ -1,0 +1,31 @@
+# The browser test (tests/browser/run.sh) is not part of this: it runs on a developer's machine.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  card:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test tests/
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # An exact tag on purpose: setup-uv publishes no floating major tags.
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv venv --python 3.14
+      - run: uv pip install -r tests/requirements.txt
+      - run: uv run --no-project pytest

@@ -1,11 +1,13 @@
 {
   "domain": "vacation_light",
   "name": "Vacation Light",
-  "codeowners": [],
+  "codeowners": ["@bmmmm"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "websocket_api"],
+  "documentation": "https://github.com/bmmmm/vacation-light",
   "integration_type": "service",
   "iot_class": "calculated",
+  "issue_tracker": "https://github.com/bmmmm/vacation-light/issues",
   "requirements": [],
   "single_config_entry": true,
   "version": "0.1.0"
