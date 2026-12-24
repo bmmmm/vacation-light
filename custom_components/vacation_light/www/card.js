@@ -88,11 +88,22 @@ class VacationLightCard extends HTMLElement {
     this.#clear();
   }
 
-  #receive({ setup, status }) {
+  #receive(data) {
+    if (!data) { this.#removed(); return; }
+    const { setup, status } = data;
     keeper.receive(setup);
     this.#status = status;
     if (this.#view) this.#view.status?.(status); else this.#show();
     this.update();
+  }
+  // Somebody has removed the integration. It may be added again.
+  #removed() {
+    this.#turn = null;
+    leave(this.#stop);
+    this.#stop = null;
+    this.#editing = false;
+    this.#message('missing');
+    this.#retry = setTimeout(() => this.#subscribe(), RETRY);
   }
   // Show what the keeper has now. A form that changes a flat stays open until somebody is done with it.
   update() {
@@ -124,11 +135,15 @@ class VacationLightCard extends HTMLElement {
     this.#clear();
     this.#view = {};
     const close = id => { this.#editing = false; this.#show(); this.update(); this.#focus(`#${id}`); };
-    const before = keeper.setup?.home;
-    setupForm(this.shadowRoot, this, before, areas => {
+    const opened = keeper.setup, before = opened?.home;
+    setupForm(this.shadowRoot, this, before, (areas, fresh) => {
       const { setup } = keeper; // may have changed in another window meanwhile
-      if (setup && answered(setup.home) !== answered(before)) keeper.trouble = OVERTAKEN; // the form shows old answers: theirs stay
-      else this.save({ home: buildHome(areas, setup?.home), params: complete(setup ? setup.params : firstParams()) });
+      // The form shows old answers: theirs stay. Starting over would discard everything else they have changed as well.
+      if (setup && (fresh ? setup !== opened : answered(setup.home) !== answered(before))) keeper.trouble = OVERTAKEN;
+      else {
+        const old = fresh ? undefined : setup; // starting over takes nothing with it
+        this.save({ home: buildHome(areas, old?.home), params: complete(old ? old.params : firstParams()) });
+      }
       close('play');
     }, () => close('edit'));
   }

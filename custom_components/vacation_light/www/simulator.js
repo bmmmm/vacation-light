@@ -4,9 +4,14 @@ import { el } from './dom.js';
 import { Engine } from './engine.js';
 import { Learner } from './learner.js';
 import { vacationPanel } from './panel.js';
+import { WALLS, addOpening, centre, moveEntrance, moveOpening, nearest, openingLength, openingsOf, removeOpening, resize, trim, upright, wallLength } from './plan.js';
+import { routineFor } from './setup.js';
 import { draft, follows, keepable, obstacles, secretChance } from './vacation.js';
 
 const NS = 'http://www.w3.org/2000/svg';
+const TOOLS = [['street', 'tool_street'], ['window', 'tool_window'], ['door', 'tool_door'], ['entrance', 'tool_entrance'], ['remove', 'tool_remove']];
+const NAMES = { ...Object.fromEntries(TOOLS), entrance: 'entrance' }; // what an opening is called
+const MARGIN = { x: 24, y: 24 }; // to move rooms to while editing, on every side of the home
 
 const template = t => `
   <ha-card><div class="app">
@@ -19,6 +24,10 @@ const template = t => `
         <button type="button" id="arrange" aria-pressed="false"></button>
       </div>
       <svg class="plan" id="plan" role="group" aria-label="${t('plan')}"></svg>
+      <div class="tools" id="tools" role="group" aria-label="${t('tools')}" hidden>
+        <span id="tool-room" role="status"></span>
+        ${TOOLS.map(([tool, text]) => `<button type="button" data-tool="${tool}">${t(text)}</button>`).join('')}
+      </div>
       <p class="caption" id="caption"></p>
       <div class="transport">
         <button type="button" class="play" id="play">${t('play')}</button>
@@ -76,6 +85,7 @@ export function simulator(root, card, setup, status) {
 
   const { home, params } = structuredClone(setup);
   let result, now = 0, playing = false, arranging = false, closed = false;
+  let selected = null; // while editing: { id of a room, opening: its place in the list or null }
   let shown = []; // smoothed on-screen state per lamp
   const isOffline = lamp => ['unavailable', undefined].includes(card.hass.states[lamp.entity_id]?.state);
   const names = ids => ids.map(id => roomOf(id).name).join(', ');
@@ -169,7 +179,6 @@ export function simulator(root, card, setup, status) {
   }
 
   /* ---------- plan ---------- */
-  const bounds = () => arranging ? { w: home.floor.w + 24, h: home.floor.h + 18 } : home.floor;
   let planParts;
   function svg(tag, attrs = {}, ...kids) {
     const n = document.createElementNS(NS, tag);
@@ -178,11 +187,14 @@ export function simulator(root, card, setup, status) {
     return n;
   }
   function buildPlan() {
-    const plan = $('plan'), { w, h } = bounds();
-    const street = home.rooms.some(r => r.window) ? 10 : 0.5;
-    plan.setAttribute('viewBox', `${-street} -0.5 ${w + 0.5 + street} ${h + 1}`);
+    const plan = $('plan'), { w, h } = home.floor;
+    const streets = WALLS.filter(wall => home.rooms.some(r => openingsOf(r).some(o => o.kind === 'street' && o.wall === wall)));
+    const [left, top, right, bottom] = WALLS.map(wall => arranging ? (upright(wall) ? MARGIN.x : MARGIN.y) : streets.includes(wall) ? 10 : 0.5);
+    plan.setAttribute('viewBox', `${-left} ${-top} ${w + left + right} ${h + top + bottom}`);
     const defs = svg('defs'), rooms = svg('g'), lamps = [], windows = [];
-    for (const r of home.rooms) {
+    const finger = arranging ? 24 / plan.getScreenCTM().a : 0; // so many px a finger needs, whatever the size of the plan
+    let grip; // of the selected room, over all rooms
+    for (const r of [...home.rooms].sort((a, b) => b.w * b.h - a.w * a.h)) { // a small one is never hidden under a big one
       defs.append(svg('clipPath', { id: `clip-${r.id}` }, svg('rect', { width: r.w, height: r.h, rx: 0.8 })));
       const glows = svg('g', { class: 'glows', 'clip-path': `url(#clip-${r.id})` });
       const g = svg('g', { class: 'room', 'data-room': r.id, transform: `translate(${r.x} ${r.y})` },
@@ -202,34 +214,76 @@ export function simulator(root, card, setup, status) {
         const side = l.x > r.w * 0.8 ? 'end' : 'middle';
         const name = svg('text', { class: 'lamp-name', x: side === 'end' ? l.x + bw / 2 : l.x, y: l.y + bh / 2 + 2.3, 'text-anchor': side });
         name.textContent = l.name;
-        marks.append(svg('g', { 'data-lamp': i }, svg('rect', { x: l.x - bw / 2 - 1.5, y: l.y - bh / 2 - 1.5, width: bw + 3, height: bh + 3, fill: 'transparent' }), body, name));
+        const [hw, hh] = [bw, bh].map(size => Math.max(size + 3, Math.min(finger, r.w / 2, r.h / 2)));
+        marks.append(svg('g', { 'data-lamp': i }, svg('rect', { x: l.x - hw / 2, y: l.y - hh / 2, width: hw, height: hh, fill: 'transparent' }), body, name));
         lamps[i] = { wash, glow, stops, body };
       });
-      const title = svg('text', { class: 'room-name', x: 1.5, y: 3.4 });
+      const title = svg('text', { class: 'room-name', x: 1.5, y: 3.4, 'clip-path': `url(#clip-${r.id})` }); // a long name ends at the wall
       title.textContent = r.name;
       g.append(marks, title);
-      if (r.window) { // light falls out to the left, towards the street
-        const [top, end] = [r.h * 0.28, r.h * 0.72], stops = [0.6, 0].map((a, i) => svg('stop', { offset: i, 'stop-opacity': a }));
-        defs.append(svg('linearGradient', { id: `out-${r.id}`, x1: 1, x2: 0 }, ...stops));
-        const beam = svg('polygon', { points: `-0.4,${top} -0.4,${end} -8.5,${end + 5} -8.5,${top - 5}`, fill: `url(#out-${r.id})` });
-        const pane = svg('rect', { x: -0.6, y: top, width: 1.2, height: end - top, rx: 0.3, stroke: 'var(--ink-soft)', 'stroke-width': 0.22 });
-        g.append(beam, pane);
-        windows.push({ room: r.id, stops, beam, pane });
+      drawOpenings(r, g, defs, windows, finger);
+      if (arranging) {
+        g.append(marks); // a lamp beside a window can still be reached
+        g.setAttribute('tabindex', 0); g.setAttribute('role', 'group'); g.setAttribute('aria-label', t('move_room', { room: r.name }));
+        if (selected?.id === r.id) {
+          g.classList.add('selected');
+          // Outside the corner: inside it would lie over lamps, windows and doors.
+          const size = Math.min(MARGIN.y, Math.max(8, finger)), tip = size * 0.45;
+          grip = svg('g', { class: 'size', 'data-size': '', transform: `translate(${r.x + r.w} ${r.y + r.h})` },
+            svg('rect', { width: size, height: size, fill: 'transparent' }), svg('path', { d: `M 1 ${tip} H ${tip} V 1 Z`, fill: 'var(--ink)' }));
+        }
       }
-      if (r.door) {
-        const label = svg('text', { class: 'lamp-name', x: r.w / 2, y: r.h - 1.6, 'text-anchor': 'middle' });
-        label.textContent = t('entrance');
-        g.append(svg('rect', { x: r.w / 2 - 3.5, y: r.h - 0.4, width: 7, height: 0.8, rx: 0.3, fill: 'var(--ink-soft)' }), label);
-      }
-      if (arranging) { g.setAttribute('tabindex', 0); g.setAttribute('role', 'button'); g.setAttribute('aria-label', t('move_room', { room: r.name })); }
       rooms.append(g);
     }
+    if (grip) rooms.append(grip);
     const trail = svg('g', { class: 'trail' }), walker = svg('g', { class: 'walker' }, svg('circle', { r: 1.25 }));
-    const side = svg('text', { class: 'street', 'text-anchor': 'middle', transform: `translate(-5.5 ${h / 2}) rotate(-90)` });
-    side.textContent = street > 1 ? t('street') : '';
-    plan.replaceChildren(defs, side, rooms, trail, walker);
+    const sides = streets.map(wall => {
+      const place = { left: `-5.5 ${h / 2}) rotate(-90`, right: `${w + 5.5} ${h / 2}) rotate(90`, top: `${w / 2} -5.5`, bottom: `${w / 2} ${h + 5.5}` }[wall];
+      const word = svg('text', { class: 'street', 'text-anchor': 'middle', transform: `translate(${place})` });
+      word.textContent = t('street');
+      return word;
+    });
+    plan.replaceChildren(defs, ...sides, rooms, trail, walker);
     plan.classList.toggle('arrange', arranging);
     planParts = { lamps, windows, trail, walker };
+  }
+  // Each one is drawn as if it were in a left wall, then turned to its own. Outwards is towards smaller x there.
+  function drawOpenings(r, g, defs, windows, finger) {
+    const beams = [], panes = [], stops = [0.6, 0].map((a, i) => svg('stop', { offset: i, 'stop-opacity': a }));
+    openingsOf(r).forEach((o, i) => {
+      const half = openingLength(r, o) / 2, [x, y] = centre(r, o);
+      const transform = `translate(${x} ${y}) rotate(${{ left: 0, top: 90, right: 180, bottom: -90 }[o.wall]})`;
+      const node = svg('g', { class: 'opening', 'data-opening': i, transform });
+      const bar = (width, attrs) => svg('rect', { x: -width / 2, y: -half, width, height: 2 * half, ...attrs });
+      if (o.kind === 'street') {
+        const beam = svg('polygon', { class: 'beam', points: `-0.4,${-half} -0.4,${half} -8.5,${half + 5} -8.5,${-half - 5}`, fill: `url(#out-${r.id})`, transform });
+        g.append(beam);
+        beams.push(beam);
+      }
+      if (o.kind === 'street' || o.kind === 'window') {
+        const pane = bar(1.2, { rx: 0.3, stroke: 'var(--ink-soft)', 'stroke-width': 0.22 });
+        node.append(pane);
+        panes.push(pane);
+      } else node.append(o.kind === 'door' ? bar(0.9, { fill: 'var(--floor)' }) : bar(0.8, { rx: 0.3, fill: 'var(--ink-soft)' }));
+      if (arranging) {
+        const across = Math.max(4, finger), along = Math.max(2 * half + 1, finger), depth = upright(o.wall) ? r.w : r.h; // a small room keeps some floor
+        node.append(svg('rect', { class: 'hit', x: -across / 2, y: -along / 2, width: across / 2 + Math.min(across / 2, depth / 4), height: along, fill: 'transparent' }),
+          svg('rect', { class: 'ring', x: -2, y: -half - 0.5, width: 4, height: 2 * half + 1, fill: 'none' }));
+        node.setAttribute('tabindex', 0); node.setAttribute('role', 'button');
+        node.setAttribute('aria-label', t(o.kind === 'entrance' ? 'opening_move' : 'opening_remove', { what: t(NAMES[o.kind]), room: r.name }));
+        if (selected?.id === r.id && selected.opening === i) node.classList.add('selected');
+      }
+      g.append(node);
+      if (o.kind === 'entrance') {
+        const [tx, ty, anchor] = { left: [1.2, y + 0.6, 'start'], right: [r.w - 1.2, y + 0.6, 'end'], top: [x, 2.8, 'middle'], bottom: [x, r.h - 1.6, 'middle'] }[o.wall];
+        const label = svg('text', { class: 'lamp-name', x: tx, y: ty, 'text-anchor': anchor });
+        label.textContent = t('entrance');
+        g.append(label);
+      }
+    });
+    if (!panes.length) return;
+    defs.append(svg('linearGradient', { id: `out-${r.id}`, x1: 1, x2: 0 }, ...stops));
+    windows.push({ room: r.id, stops, beams, panes });
   }
   const roomOf = id => home.rooms.find(r => r.id === id);
   const spotOf = id => { const r = roomOf(id); return [r.x + r.spot[0], r.y + r.spot[1]]; };
@@ -263,12 +317,12 @@ export function simulator(root, card, setup, status) {
       part.body.setAttribute('fill', lit ? `color-mix(in srgb, ${css} ${Math.round(100 - level * 75)}%, white)` : 'var(--night)');
       part.body.setAttribute('stroke', lit ? css : 'var(--ink-soft)');
     });
-    for (const { room, stops, beam, pane } of planParts.windows) { // the window mixes the lamps of its room
+    for (const { room, stops, beams, panes } of planParts.windows) { // a window mixes the lamps of its room
       const lit = shown.filter((s, i) => home.lamps[i].room === room), sum = lit.reduce((n, s) => n + s[0], 0);
       const css = sum > 0.5 ? `rgb(${[1, 2, 3].map(c => Math.round(lit.reduce((n, s) => n + s[c] * s[0], 0) / sum))})` : 'var(--night)';
       for (const stop of stops) stop.setAttribute('stop-color', css);
-      beam.setAttribute('opacity', Math.pow(Math.min(100, sum) / 100, 0.6).toFixed(3));
-      pane.setAttribute('fill', css);
+      for (const beam of beams) beam.setAttribute('opacity', Math.pow(Math.min(100, sum) / 100, 0.6).toFixed(3));
+      for (const pane of panes) pane.setAttribute('fill', css);
     }
     const pos = params.motion.amount > 0 ? walkerAt(now) : null;
     planParts.walker.style.display = pos ? '' : 'none';
@@ -284,59 +338,127 @@ export function simulator(root, card, setup, status) {
     planParts.trail.replaceChildren(...lines);
   }
 
-  /* ---------- arranging ---------- */
+  /* ---------- editing the floor plan ---------- */
   function moveRoom(room, x, y) {
-    room.x = Math.round(Math.min(bounds().w - room.w, Math.max(0, x)));
-    room.y = Math.round(Math.min(bounds().h - room.h, Math.max(0, y)));
+    room.x = Math.round(Math.min(home.floor.w + MARGIN.x - room.w, Math.max(-MARGIN.x, x)));
+    room.y = Math.round(Math.min(home.floor.h + MARGIN.y - room.h, Math.max(-MARGIN.y, y)));
   }
   function planPoint(e) {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform($('plan').getScreenCTM().inverse());
     return [p.x, p.y];
   }
-  // Cut the plan to its rooms again after they were moved.
-  function trim() {
-    const { rooms } = home, x = Math.min(...rooms.map(r => r.x)), y = Math.min(...rooms.map(r => r.y));
-    for (const r of rooms) { r.x -= x; r.y -= y; }
-    home.floor = { w: Math.max(...rooms.map(r => r.x + r.w)), h: Math.max(...rooms.map(r => r.y + r.h)) };
+  // What a room or an opening in the plan stands for.
+  function pick(target) {
+    if (target.closest('[data-size]')) return selected;
+    const room = target.closest('[data-room]'), opening = target.closest('[data-opening]');
+    return room && { id: room.dataset.room, opening: opening ? +opening.dataset.opening : null };
+  }
+  const nodeOf = ({ id, opening }) => $('plan').querySelector(`[data-room="${id}"]${opening === null ? '' : ` [data-opening="${opening}"]`}`);
+  function showTools() {
+    $('tools').hidden = !arranging;
+    const room = selected && roomOf(selected.id);
+    const opening = room && selected.opening !== null ? openingsOf(room)[selected.opening] : null;
+    $('tool-room').textContent = room ? room.name : t('tool_hint');
+    for (const b of $('tools').querySelectorAll('button')) {
+      b.hidden = !room || (b.dataset.tool === 'remove' && (!opening || opening.kind === 'entrance'));
+      b.disabled = b.dataset.tool === 'entrance' && !!room?.door;
+    }
+  }
+  // A redraw replaces every element, also the one that has the focus.
+  function redraw() {
+    const focused = $('plan').contains(root.activeElement);
+    buildPlan(); drawPlan(1); showTools();
+    if (focused && selected) nodeOf(selected).focus({ preventScroll: true });
+  }
+  // After every finished change: the plan is cut to its rooms again and all that shows them follows.
+  function commit() {
+    trim(home);
+    buildScore();
+    update();
+    redraw();
   }
   let drag = null;
   $('plan').addEventListener('pointerdown', e => {
-    const g = arranging && e.target.closest('[data-room]');
-    if (!g) return;
-    const room = roomOf(g.dataset.room), lampNode = e.target.closest('[data-lamp]');
-    const what = lampNode ? home.lamps[+lampNode.dataset.lamp] : room;
-    const [px, py] = planPoint(e);
-    drag = { room, lamp: lampNode ? what : null, dx: what.x - px, dy: what.y - py };
+    if (!arranging || drag) return; // a second finger
+    const lamp = e.target.closest('[data-lamp]'), size = e.target.closest('[data-size]');
+    selected = pick(e.target);
+    redraw();
+    if (!selected) return;
+    const what = size ? 'size' : selected.opening !== null ? 'opening' : lamp ? 'lamp' : 'room';
+    const [x, y] = planPoint(e);
+    drag = { ...selected, pointer: e.pointerId, what, lamp: lamp && +lamp.dataset.lamp, x, y, from: structuredClone({ rooms: home.rooms, lamps: home.lamps }) };
+    nodeOf(selected).focus({ preventScroll: true });
     $('plan').setPointerCapture(e.pointerId);
     e.preventDefault();
   });
   $('plan').addEventListener('pointermove', e => {
-    if (!drag) return;
-    const [px, py] = planPoint(e), x = px + drag.dx, y = py + drag.dy;
-    if (drag.lamp) {
-      drag.lamp.x = Math.round(Math.min(drag.room.w - 1, Math.max(1, x)) * 2) / 2;
-      drag.lamp.y = Math.round(Math.min(drag.room.h - 1, Math.max(1, y)) * 2) / 2;
-    } else moveRoom(drag.room, x, y);
-    buildPlan(); drawPlan(1);
+    if (e.pointerId !== drag?.pointer) return;
+    const [px, py] = planPoint(e), dx = px - drag.x, dy = py - drag.y;
+    const room = roomOf(drag.id), was = drag.from.rooms.find(r => r.id === drag.id);
+    if (drag.what === 'size') resize(home, drag.id, was.w + dx, was.h + dy, drag.from);
+    else if (drag.what === 'opening') {
+      const [x, y] = centre(was, openingsOf(was)[drag.opening]), { wall, at } = nearest(room, x + dx, y + dy);
+      moveOpening(room, drag.opening, wall, at);
+    } else if (drag.what === 'lamp') {
+      const lamp = home.lamps[drag.lamp], old = drag.from.lamps[drag.lamp];
+      lamp.x = Math.round(Math.min(room.w - 1, Math.max(1, old.x + dx)) * 2) / 2;
+      lamp.y = Math.round(Math.min(room.h - 1, Math.max(1, old.y + dy)) * 2) / 2;
+    } else moveRoom(room, was.x + dx, was.y + dy);
+    redraw();
   });
-  for (const type of ['pointerup', 'pointercancel']) $('plan').addEventListener(type, () => { if (drag) { drag = null; update(); } });
+  for (const type of ['pointerup', 'pointercancel']) $('plan').addEventListener(type, e => {
+    if (e.pointerId !== drag?.pointer) return;
+    if (type === 'pointercancel') Object.assign(home, drag.from); // nobody has let go of it there
+    drag = null;
+    commit();
+  });
+  $('plan').addEventListener('focusin', e => {
+    const next = arranging && pick(e.target);
+    if (!next || (next.id === selected?.id && next.opening === selected.opening)) return;
+    selected = next;
+    redraw();
+  });
   $('plan').addEventListener('keydown', e => {
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    const g = arranging && e.target.closest('[data-room]');
-    if (!g || !step) return;
+    const at = arranging && pick(e.target);
+    if (!at || drag) return;
+    const room = roomOf(at.id);
+    if (at.opening !== null) {
+      const o = openingsOf(room)[at.opening];
+      if (step) moveOpening(room, at.opening, o.wall, o.at + (step[0] + step[1]) / wallLength(room, o.wall));
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && o.kind !== 'entrance') {
+        removeOpening(room, at.opening);
+        selected = { id: at.id, opening: null };
+      } else return;
+    } else if (!step) return;
+    else if (e.shiftKey) resize(home, at.id, room.w + step[0], room.h + step[1]);
+    else moveRoom(room, room.x + step[0], room.y + step[1]);
     e.preventDefault();
-    const room = roomOf(g.dataset.room);
-    moveRoom(room, room.x + step[0], room.y + step[1]);
-    buildPlan(); update();
-    $('plan').querySelector(`[data-room="${room.id}"]`).focus();
+    commit();
   });
+  $('tools').onclick = e => {
+    const button = e.target.closest('[data-tool]');
+    if (!button || drag) return;
+    const { tool } = button.dataset, { id } = selected, room = roomOf(id);
+    if (tool === 'remove') {
+      removeOpening(room, selected.opening);
+      selected = { id, opening: null };
+    } else if (tool === 'entrance') {
+      // Real evenings were learned with the way through the old hub.
+      if (moveEntrance(home, id, routineFor) && (home.recorded || reading)) dropEvenings();
+      selected = { id, opening: openingsOf(room).length - 1 };
+    } else selected = { id, opening: addOpening(room, tool) };
+    commit();
+    if (button.hidden || button.disabled) nodeOf(selected).focus();
+  };
   function setArranging(on) {
     arranging = on;
+    selected = null;
     $('arrange').textContent = t(on ? 'moved' : 'move');
     $('arrange').setAttribute('aria-pressed', on);
     $('caption').textContent = t(on ? 'move_hint' : home.rooms.some(r => r.window) ? 'caption_street' : 'caption');
-    if (!on) trim();
-    buildPlan(); drawPlan(1);
+    if (!on) trim(home);
+    redraw();
   }
 
   /* ---------- score ---------- */
@@ -349,7 +471,7 @@ export function simulator(root, card, setup, status) {
     rows = []; rateCells = []; valueCells = [];
     for (const r of home.rooms) {
       rows.push({ room: r.id });
-      const group = el('div', { role: 'group', ariaLabel: r.name }, el('div', { className: 'row-room' }, r.name, ...(r.window ? [el('span', { className: 'facing', textContent: `\u00a0${t('facing')}` })] : [])));
+      const group = el('div', { role: 'group', ariaLabel: r.name }, el('div', { className: 'row-room', title: r.name }, el('span', { className: 'long', textContent: r.name }), ...(r.window ? [el('span', { className: 'facing', textContent: `\u00a0${t('facing')}` })] : [])));
       names.append(group);
       rates.append(el('div', { className: 'row-room' }));
       home.lamps.forEach((l, i) => {
@@ -530,6 +652,8 @@ export function simulator(root, card, setup, status) {
 
   /* ---------- real evenings ---------- */
   const tell = text => { $('source-note').textContent = text; $('source-note').hidden = !text; };
+  // Back to the invented routine. A read that is still running counts no more.
+  function dropEvenings() { reading = null; delete home.recorded; tell(t('source_hint')); }
   async function readEvenings() { // nothing is kept: every choice reads again
     const at = Date.now() / 1000, late = new Promise((_, no) => setTimeout(no, 20000, new Error('no answer within 20 s')));
     const history = await Promise.race([card.hass.callWS(Learner.query(home, at)), late]);
@@ -537,7 +661,7 @@ export function simulator(root, card, setup, status) {
   }
   $('source').onchange = async () => {
     const mine = reading = $('source').value === 'recorded' ? {} : null; // a newer choice replaces this one
-    if (!mine) { delete home.recorded; tell(t('source_hint')); update(); return; }
+    if (!mine) { dropEvenings(); update(); return; }
     tell(t('reading'));
     panel.clear();
     let found;
@@ -565,7 +689,7 @@ export function simulator(root, card, setup, status) {
   }
 
   buildControls();
-  trim();
+  trim(home);
   buildScore();
   result = Engine.run(home, params);
   now = result.path.arrive;

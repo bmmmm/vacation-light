@@ -7,6 +7,7 @@ import { Engine } from '../custom_components/vacation_light/www/engine.js';
 import { TEXTS, translator } from '../custom_components/vacation_light/www/i18n.js';
 import { Keeper, OVERTAKEN } from '../custom_components/vacation_light/www/keeper.js';
 import { Learner } from '../custom_components/vacation_light/www/learner.js';
+import { MAX, MIN, addOpening, centre, hubOf, moveEntrance, moveOpening, nearest, openingLength, openingsOf, removeOpening, resize, trim, wallLength } from '../custom_components/vacation_light/www/plan.js';
 import { answered, buildHome, describeLamp, firstParams, guessUse, routineFor, survey } from '../custom_components/vacation_light/www/setup.js';
 import { MAX_BYTES, datesBetween, draft, keepable, later, obstacles, reason, secretChance, today } from '../custom_components/vacation_light/www/vacation.js';
 
@@ -40,7 +41,7 @@ function flat(change = () => {}) { const areas = answers(); areas.find(a => a.id
 const params = (change = {}) => { const p = structuredClone(Engine.DEFAULTS); for (const [k, v] of Object.entries(change)) p[k] = typeof v === 'object' ? { ...p[k], ...v } : v; return p; };
 
 test('the use of a room is guessed from its name', () => {
-  const names = { Wohnzimmer: 'living', 'Living Room': 'living', Küche: 'kitchen', Schlafzimmer: 'bedroom', Badezimmer: 'bath', Bad: 'bath', Hallway: 'hall', Flur: 'hall', Office: 'other', Abstellkammer: 'other' };
+  const names = { Wohnzimmer: 'living', 'Living Room': 'living', Küche: 'kitchen', Schlafzimmer: 'bedroom', Badezimmer: 'bath', Bad: 'bath', Gästebad: 'bath', Hallway: 'hall', Flur: 'hall', Office: 'other', Abstellkammer: 'other' };
   for (const [name, use] of Object.entries(names)) assert.equal(guessUse(name), use, name);
 });
 
@@ -595,6 +596,226 @@ test('two sensors are enough for a small home', () => {
   const learn = visits => Learner.learn(history(home, [visits]), DAY + 86400 + 43200, 'UTC', home).evenings.length;
   assert.equal(learn(EVENING), 1);
   assert.equal(learn(EVENING.filter(v => v[0] === 'a5')), 0);
+});
+
+const roomIn = (home, id) => home.rooms.find(r => r.id === id);
+const commandsOf = (home, seed = 3) => Engine.run(home, params({ seed })).lamps.map(l => l.cmds);
+// A home as it was stored before openings could be drawn.
+const stored = home => ({ ...home, rooms: home.rooms.map(({ openings, ...r }) => structuredClone(r)) });
+const START = { street: { kind: 'street', wall: 'left', at: 0.5 }, entrance: { kind: 'entrance', wall: 'bottom', at: 0.5 } };
+
+test('a stored home without openings reads as it was drawn', () => {
+  const home = stored(flat());
+  assert.deepEqual(openingsOf(roomIn(home, 'a1')), [START.street]);
+  assert.deepEqual(openingsOf(roomIn(home, 'a5')), [START.entrance]);
+  assert.deepEqual(openingsOf(roomIn(home, 'a3')), []);
+  assert.deepEqual(openingsOf({ window: true, door: true }), [START.street, START.entrance]);
+  const room = { w: 45, h: 33 };
+  assert.deepEqual([centre(room, START.street), openingLength(room, START.street)], [[0, 16.5], 0.44 * 33]);
+  assert.deepEqual([centre(room, START.entrance), openingLength(room, START.entrance)], [[22.5, 33], 7]);
+  assert.deepEqual(['left', 'top', 'right', 'bottom'].map(wall => centre(room, { wall, at: 0.2 })), [[0, 33 * 0.2], [45 * 0.2, 0], [45, 33 * 0.2], [45 * 0.2, 33]]);
+  assert.deepEqual([openingLength(room, { kind: 'window', wall: 'top' }), openingLength(room, { kind: 'door', wall: 'top' })], [0.44 * 45, 7]);
+  assert.deepEqual([wallLength(room, 'left'), wallLength(room, 'right'), wallLength(room, 'top'), wallLength(room, 'bottom')], [33, 33, 45, 45]);
+});
+
+test('openings are added, moved to the nearest wall and removed', () => {
+  const home = flat(), room = roomIn(home, 'a3');
+  assert.equal(addOpening(room, 'street'), 0);
+  assert.equal(room.window, true);
+  assert.deepEqual(['window', 'door', 'door', 'door'].map(kind => addOpening(room, kind)), [1, 2, 3, 4]);
+  assert.deepEqual(room.openings.map(o => [o.kind, o.wall, o.at]), [['street', 'left', 0.5], ['window', 'top', 0.5], ['door', 'right', 0.5], ['door', 'bottom', 0.5], ['door', 'left', 3.5 / 33]]);
+  addOpening(room, 'door', 'right');
+  assert.equal(room.openings.at(-1).wall, 'right');
+  moveOpening(room, 0, 'top', -3);
+  assert.deepEqual(room.openings[0], { kind: 'street', wall: 'top', at: 0.22 });
+  moveOpening(room, 2, 'left', 9);
+  assert.deepEqual(room.openings[2], { kind: 'door', wall: 'left', at: 1 - 3.5 / 33 });
+  assert.equal(room.openings[1].wall, 'top', 'the others stay');
+  removeOpening(room, 0);
+  assert(!('window' in room) && room.openings.length === 5 && room.openings[0].kind === 'window');
+  // a new one is not put on top of another one
+  for (const kinds of [['window', 'door', 'window', 'door', 'door', 'door', 'door'], ['door', 'door', 'door', 'door', 'window', 'door', 'door'], ['window', 'window', 'window', 'window', 'door', 'door', 'door', 'door']]) {
+    const drawn = { w: 45, h: 33, openings: [] };
+    for (const kind of kinds) addOpening(drawn, kind);
+    const span = o => [-1, 1].map(side => o.at * wallLength(drawn, o.wall) + side * openingLength(drawn, o) / 2);
+    for (const [i, a] of drawn.openings.entries()) for (const b of drawn.openings.slice(i + 1)) {
+      // a window beside a door in the middle lacks a little
+      assert(a.wall !== b.wall || span(a)[1] < span(b)[0] + 1 || span(b)[1] < span(a)[0] + 1, `${kinds}: ${JSON.stringify([a, b])}`);
+    }
+    addOpening(drawn, 'window', 'top');
+    assert.equal(new Set(drawn.openings.map(o => `${o.wall} ${o.at}`)).size, kinds.length + 1, 'where there is no room left it is still in another place');
+  }
+  const hall = roomIn(home, 'a5');
+  addOpening(hall, 'door');
+  removeOpening(hall, 0);
+  assert.deepEqual([hall.openings.map(o => o.kind), hall.door], [['entrance', 'door'], true], 'the entrance cannot be removed');
+  const at = (x, y) => nearest({ w: 40, h: 20 }, x, y);
+  assert.deepEqual([at(1, 5), at(10, 2), at(38, 15), at(30, 19)], [{ wall: 'left', at: 0.25 }, { wall: 'top', at: 0.25 }, { wall: 'right', at: 0.75 }, { wall: 'bottom', at: 0.75 }]);
+  assert.deepEqual([at(-9, 10).wall, at(20, -9).wall, at(49, 10).wall, at(20, 29).wall], ['left', 'top', 'right', 'bottom'], 'also from outside');
+  assert.deepEqual([at(70, 3).wall, at(-30, 17).wall, at(3, 50).wall, at(37, -30).wall], ['right', 'left', 'bottom', 'top'], 'not the line of a wall that ends far away');
+});
+
+test('the hub follows the entrance between halls, or if there is no hall', () => {
+  const room = (id, use, door) => ({ id, use, ...(door ? { door } : {}) });
+  assert.equal(hubOf([room('l', 'living', true), room('h', 'hall'), room('i', 'hall')]), 'h');
+  assert.equal(hubOf([room('h', 'hall'), room('i', 'hall', true)]), 'i');
+  assert.equal(hubOf([room('l', 'living'), room('k', 'kitchen', true)]), 'k');
+  assert.equal(hubOf([room('l', 'living'), room('k', 'kitchen')]), 'l');
+  const outside = [room('l', 'living', true), room('h', 'hall'), room('i', 'hall')];
+  assert.deepEqual(['i', 'l', 'gone', undefined].map(was => hubOf(outside, was)), ['i', 'h', 'h', 'h'], 'without the entrance a hall stays the hub');
+  assert.equal(hubOf([room('h', 'hall'), room('i', 'hall', true)], 'h'), 'i', 'the entrance wins');
+
+  const oneHall = flat(), before = structuredClone(oneHall);
+  const never = () => assert.fail('no new routine');
+  assert.deepEqual(roomIn(oneHall, 'a5').openings, [START.entrance], 'a new home has it at the bottom of the hub');
+  assert.equal(moveEntrance(oneHall, 'a1', never), false);
+  assert.deepEqual([oneHall.hub, roomIn(oneHall, 'a1').door, roomIn(oneHall, 'a5').door, oneHall.routine], ['a5', true, undefined, before.routine]);
+  assert.deepEqual(roomIn(oneHall, 'a1').openings, [START.street, START.entrance]);
+  moveOpening(roomIn(oneHall, 'a1'), 1, 'top', 0.3);
+  assert.equal(moveEntrance(oneHall, 'a1', never), false);
+  assert.equal(roomIn(oneHall, 'a1').openings[1].wall, 'top', 'where it is already, it stays');
+  moveEntrance(oneHall, 'a5', never);
+  assert.deepEqual(roomIn(oneHall, 'a1').openings, [START.street], 'the rest of the room it left stays');
+  assert.deepEqual(roomIn(oneHall, 'a5').openings, [START.entrance]);
+
+  const two = flat(areas => Object.assign(areas.find(a => a.id === 'a6'), { on: true, use: 'hall' }));
+  const noHall = flat(areas => { areas.find(a => a.id === 'a5').on = false; });
+  for (const [home, to] of [[two, two.hub === 'a5' ? 'a6' : 'a5'], [noHall, noHall.hub === 'a2' ? 'a1' : 'a2']]) {
+    const drawn = [];
+    assert.equal(moveEntrance(home, to, (rooms, hub) => { drawn.push(hub); return routineFor(rooms, hub, seeded(2)); }), true);
+    assert.deepEqual([home.hub, drawn], [to, [to]]);
+    assert.deepEqual({ routine: home.routine, detours: home.detours }, routineFor(home.rooms, to, seeded(2)));
+  }
+  // the way over another room is no change
+  for (const hall of ['a5', 'a6']) {
+    moveEntrance(two, hall, routineFor);
+    assert.equal(moveEntrance(two, 'a1', never), false);
+    assert.equal(moveEntrance(two, hall, never), false);
+    assert.equal(two.hub, hall);
+  }
+});
+
+test('the answers of the form win over the drawing', () => {
+  const before = flat(), living = roomIn(before, 'a1');
+  moveOpening(living, 0, 'right', 0.3);
+  addOpening(living, 'window');
+  addOpening(living, 'door');
+  resize(before, 'a1', 20, 16);
+  const again = (change = () => {}, from = before) => { const areas = survey(fake(), ROUTES, from); change(areas); return buildHome(areas, from, seeded(9)); };
+  const answer = (id, more) => areas => Object.assign(areas.find(a => a.id === id), more);
+  const same = roomIn(again(), 'a1');
+  assert.deepEqual([same.openings, same.w, same.h, same.x, same.spot], [living.openings, 20, 16, living.x, living.spot]);
+  const off = roomIn(again(answer('a1', { window: false })), 'a1');
+  assert.deepEqual([off.openings.map(o => o.kind), off.window], [['window', 'door'], undefined]);
+  const on = roomIn(again(answer('a3', { window: true })), 'a3');
+  assert.deepEqual([on.openings, on.window], [[START.street], true]);
+  const without = again(answer('a5', { on: false }));
+  assert.deepEqual(without.rooms.filter(r => r.door).map(r => r.id), [without.hub]);
+  assert.deepEqual(roomIn(without, without.hub).openings.at(-1), START.entrance);
+  const added = again(answer('a6', { on: true, use: 'hall' }), stored(before));
+  assert.deepEqual([added.hub, added.rooms.filter(r => r.door).map(r => r.id)], ['a5', ['a5']]);
+  // the entrance stays where it is, also in a room that is no hall and was never drawn
+  const moved = flat();
+  moveEntrance(moved, 'a1', () => ({}));
+  for (const from of [moved, stored(moved)]) {
+    const kept = again(undefined, from);
+    assert.deepEqual(kept.rooms.filter(r => r.door).map(r => r.id), ['a1']);
+    assert.deepEqual(roomIn(kept, 'a1').openings, [START.street, START.entrance], 'there is one entrance only');
+  }
+  // two halls: the one with the entrance is the hub
+  for (const hall of ['a5', 'a6']) {
+    const two = flat(areas => Object.assign(areas.find(a => a.id === 'a6'), { on: true, use: 'hall' }));
+    moveEntrance(two, hall, routineFor);
+    assert.equal(again(undefined, two).hub, hall);
+    moveEntrance(two, 'a1', routineFor);
+    const kept = again(areas => areas.reverse(), two);
+    assert.deepEqual([kept.hub, kept.routine], [hall, two.routine], 'whatever the order of the rooms');
+  }
+  // lamps that are new in a small room lie inside
+  const hass = fake(), small = flat();
+  resize(small, 'a3', MIN.w, MIN.h);
+  hass.entities['light.mirror'].area_id = 'a3';
+  const lamp = buildHome(survey(hass, ROUTES, small), small, seeded(9)).lamps.find(l => l.entity_id === 'light.mirror');
+  assert.deepEqual([lamp.room, lamp.x, lamp.y], ['a3', 13, 15]);
+});
+
+test('a room is resized within limits and takes its things along', () => {
+  const home = flat(), start = structuredClone({ rooms: home.rooms, lamps: home.lamps }), room = roomIn(home, 'a1');
+  addOpening(room, 'door', 'top');
+  moveOpening(room, 1, 'top', 1);
+  start.rooms = structuredClone(home.rooms);
+  resize(home, 'a1', 0, 0, start);
+  assert.deepEqual([room.w, room.h, room.spot], [MIN.w, MIN.h, [19, 15]]);
+  assert(home.lamps.filter(l => l.room === 'a1').every(l => l.x >= 1 && l.x <= 19 && l.y >= 1 && l.y <= 15));
+  assert.equal(room.openings[1].at, 1 - 3.5 / 20);
+  assert.deepEqual(home.lamps.filter(l => l.room !== 'a1'), start.lamps.filter(l => l.room !== 'a1'));
+  resize(home, 'a1', 45.4, 32.6, start);
+  assert.deepEqual([home.rooms, home.lamps], [start.rooms, start.lamps], 'small and big again in one drag loses nothing');
+  resize(home, 'a1', 999, 999);
+  assert.deepEqual([room.w, room.h], [MAX.w, MAX.h]);
+  assert.deepEqual([MIN, MAX], [{ w: 20, h: 16 }, { w: 120, h: 90 }]);
+  const old = stored(flat());
+  resize(old, 'a1', 20, 16);
+  assert(!('openings' in roomIn(old, 'a1')), 'what was not drawn stays undrawn');
+});
+
+test('the plan is cut to its rooms', () => {
+  const home = { rooms: [{ x: -5, y: 3, w: 20, h: 16 }, { x: 30, y: -7, w: 25, h: 20 }] };
+  home.floor = { w: 1, h: 1 };
+  trim(home);
+  assert.deepEqual([home.rooms.map(r => [r.x, r.y]), home.floor], [[[0, 10], [35, 0]], { w: 60, h: 26 }]);
+});
+
+test('resizing, openings, moving up or down and trimming change no lamp command', () => {
+  const home = flat();
+  const before = commandsOf(home);
+  assert(before.some(c => c.length));
+  const same = what => { trim(home); assert.deepEqual(commandsOf(home), before, what); };
+  resize(home, 'a1', 90, 60); same('bigger');
+  resize(home, 'a1', 45, 33); same('as before');
+  resize(home, 'a1', 20, 16); same('smaller, no lamp is pushed past another one');
+  addOpening(roomIn(home, 'a3'), 'street'); same('a street window');
+  addOpening(roomIn(home, 'a3'), 'door'); same('a door');
+  moveOpening(roomIn(home, 'a3'), 0, 'top', 0.7); same('moved');
+  removeOpening(roomIn(home, 'a3'), 0); same('removed');
+  for (const room of home.rooms) { room.y -= 40 + home.rooms.indexOf(room) * 7; room.x -= 11; }
+  same('up, down and everything to the side');
+});
+
+test('whatever is done to a plan, it stays a home', () => {
+  for (const hallways of [0, 1, 2]) {
+    const home = flat(areas => areas.forEach(a => { if (a.id === 'a6') Object.assign(a, { on: hallways === 2, use: 'hall' }); if (a.id === 'a5') a.on = hallways > 0; }));
+    const random = seeded(11 + hallways), pick = list => list[Math.floor(random() * list.length)];
+    const names = home.rooms.map(r => r.id);
+    for (let step = 0; step < 400; step++) {
+      const room = pick(home.rooms), openings = openingsOf(room), i = Math.floor(random() * openings.length);
+      const what = pick(['add', 'move', 'remove', 'entrance', 'resize', 'trim']);
+      if (what === 'add' && openings.length < 8) addOpening(room, pick(['street', 'window', 'door']));
+      if (what === 'move' && openings.length) moveOpening(room, i, pick(['left', 'top', 'right', 'bottom']), random() * 2 - 0.5);
+      if (what === 'remove' && openings.length) removeOpening(room, i);
+      if (what === 'entrance') moveEntrance(home, room.id, (rooms, hub) => routineFor(rooms, hub, random));
+      if (what === 'resize') resize(home, room.id, random() * 160 - 10, random() * 130 - 10);
+      if (what === 'trim') { room.x += Math.floor(random() * 41) - 20; trim(home); }
+      const where = `${what} ${step}`;
+      assert.equal(home.rooms.filter(r => r.door).length, 1, where);
+      assert.equal(home.hub, hubOf(home.rooms, home.hub), where);
+      for (const r of home.rooms) {
+        const list = openingsOf(r);
+        assert.equal(r.window, list.some(o => o.kind === 'street') || undefined, where);
+        assert.equal(r.door, list.some(o => o.kind === 'entrance') || undefined, where);
+        assert(list.filter(o => o.kind === 'entrance').length < 2, where);
+        for (const o of list) {
+          const half = openingLength(r, o) / 2 / wallLength(r, o.wall);
+          assert(o.at >= half - 1e-9 && o.at <= 1 - half + 1e-9, where);
+        }
+        assert(r.w >= MIN.w && r.w <= MAX.w && r.h >= MIN.h && r.h <= MAX.h && Number.isInteger(r.w) && Number.isInteger(r.h), where);
+        assert(r.spot[0] >= 1 && r.spot[0] <= r.w - 1 && r.spot[1] >= 1 && r.spot[1] <= r.h - 1, where);
+      }
+      for (const l of home.lamps) { const r = roomIn(home, l.room); assert(l.x >= 1 && l.x <= r.w - 1 && l.y >= 1 && l.y <= r.h - 1, where); }
+      assert([...home.routine, ...home.detours].every(s => names.includes(s.room)), where);
+      if (step % 20 === 0) assert(Engine.run(home, params()).path.visits.length, where);
+    }
+  }
 });
 
 test('every text exists in both languages, with the same placeholders, and is used', () => {

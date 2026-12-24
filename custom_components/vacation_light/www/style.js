@@ -58,6 +58,15 @@ export const STYLE = `
   .plan .walker circle { fill: var(--ink); stroke: var(--night); stroke-width: .5; }
   .plan .trail line { stroke: var(--ink); stroke-width: .3; stroke-linecap: round; }
   .plan .street { fill: var(--ink-soft); }
+  .plan .beam { pointer-events: none; }
+  .plan.arrange .walker, .plan.arrange .trail { pointer-events: none; }
+  .plan.arrange .room.selected .wall { stroke-width: .7; }
+  .plan.arrange .opening { cursor: grab; }
+  .plan .opening:focus { outline: none; }
+  .plan .opening.selected .ring, .plan .opening:focus-visible .ring { stroke: var(--ink); stroke-width: .35; }
+  .plan .size { cursor: nwse-resize; }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--ink-soft); }
+  .tools button { color: var(--ink); }
   .caption { margin: 6px 0 12px; font-size: 12px; color: var(--ink-soft); }
 
   .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 14px; }
@@ -70,7 +79,8 @@ export const STYLE = `
   .score { display: grid; grid-template-columns: 158px minmax(0, 1fr) 62px; column-gap: 10px; }
   .score .axis-gap { height: 20px; font-size: 12px; color: var(--ink-soft); }
   .score .rates { text-align: right; font-variant-numeric: tabular-nums; }
-  .row-room { height: var(--room-row); font-size: 12px; color: var(--ink-soft); display: flex; align-items: end; }
+  .row-room { height: var(--room-row); font-size: 12px; color: var(--ink-soft); display: flex; align-items: end; white-space: nowrap; }
+  .row-room .long { overflow: hidden; text-overflow: ellipsis; }
   .row-lamp { height: var(--lamp-row); display: flex; flex-direction: column; justify-content: center; line-height: 1.2; min-width: 0; }
   .row-lamp label { display: flex; align-items: center; gap: 6px; cursor: pointer; min-width: 0; }
   .row-lamp label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

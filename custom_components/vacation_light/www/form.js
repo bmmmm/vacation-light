@@ -2,11 +2,12 @@
 import { el } from './dom.js';
 import { USES, survey } from './setup.js';
 
-// card as in simulator.js; before: the flat so far, if there is one; done(areas), cancel().
-export function setupForm(root, card, before, done, cancel) {
-  const { t } = card, areas = survey(card.hass, card.routes, before).filter(a => a.lamps.length || a.sensors.length || a.on);
+// card as in simulator.js; before: the flat so far, if there is one; done(areas, fresh), cancel().
+// fresh: starting over, as on the first day.
+export function setupForm(root, card, before, done, cancel, fresh = false) {
+  const { t } = card, areas = survey(card.hass, card.routes, fresh ? undefined : before);
   const ready = () => { const on = areas.filter(a => a.on); return on.length > 1 && on.some(a => a.lamps.length); };
-  const apply = el('button', { type: 'button', className: 'strong', textContent: t('setup_done'), onclick: () => done(areas) });
+  const apply = el('button', { type: 'button', className: 'strong', textContent: t('setup_done'), onclick: () => done(areas, fresh) });
   const note = el('p');
   const check = () => { apply.disabled = !ready(); note.textContent = !areas.some(a => a.lamps.length) ? t('setup_none') : ready() ? t('setup_off') : t('setup_few'); };
 
@@ -38,6 +39,15 @@ export function setupForm(root, card, before, done, cancel) {
     return row;
   });
   check();
-  const actions = el('div', { className: 'actions' }, apply, ...(before ? [el('button', { type: 'button', textContent: t('cancel'), onclick: cancel })] : []));
-  root.append(el('ha-card', {}, el('div', { className: 'app setup' }, el('h2', { textContent: t('setup') }), el('p', { textContent: t('setup_text') }), el('div', { className: 'areas' }, ...rows), note, actions)));
+  const startOver = () => {
+    box.remove();
+    setupForm(root, card, before, done, cancel, true);
+    requestAnimationFrame(() => root.querySelector('.areas input')?.focus()); // the button is gone
+  };
+  const actions = el('div', { className: 'actions' }, apply,
+    ...(before ? [el('button', { type: 'button', textContent: t('cancel'), onclick: cancel })] : []),
+    ...(before && !fresh ? [el('button', { type: 'button', id: 'fresh', textContent: t('fresh'), onclick: startOver })] : []));
+  const warning = fresh ? [el('p', { textContent: t('fresh_note') })] : [];
+  const box = el('ha-card', {}, el('div', { className: 'app setup' }, el('h2', { textContent: t('setup') }), el('p', { textContent: t('setup_text') }), ...warning, el('div', { className: 'areas' }, ...rows), note, actions));
+  root.append(box);
 }

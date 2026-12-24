@@ -6,7 +6,7 @@ room to room, gets dimmer and warmer towards bedtime and, if you like, a slow
 wave runs through the lamps. You see every evening in a simulator before a
 single lamp is switched.
 
-Status: 0.1.0, private, not tried with real lamps yet.
+Status: 0.1.0, private, tried once for a few minutes with three real lamps.
 
 ## How it works
 
@@ -63,8 +63,8 @@ yours is in this repository.
 
 ## Installation
 
-Tested with Home Assistant 2026.10.4 (automated tests) and 2026.12.2 (in the
-browser, with invented lamps).
+Tested with Home Assistant 2026.10.4 (player, permissions, storage) and
+2026.12.3 (set up from scratch in Chrome, with invented homes and lamps).
 
 1. Copy `custom_components/vacation_light` to `custom_components` in the
    configuration directory of Home Assistant and restart.
@@ -72,10 +72,21 @@ browser, with invented lamps).
 3. Reload the page and add the card "Vacation Light" to a dashboard, best in a
    view of the type "Panel" (`type: custom:vacation-light-card`).
 4. The card lists your areas with their lamps and motion sensors. Correct what
-   it guessed and choose the rooms that can be seen from the street.
+   it guessed and choose the rooms that can be seen from the street. "Apply"
+   draws a floor plan from this, "Edit floor plan" above it makes it look like
+   your home.
 
 Lamps and sensors need an area in Home Assistant. Only administrators can set up
 the card and start a vacation. Everybody who can log in may end it.
+
+In the floor plan you move rooms, change their size, put windows, doors and the
+entrance on their walls and move the lamps inside them. With the keyboard the
+arrows move a room, with Shift they resize it; a window or door moves along its
+wall and Delete removes it. Moving the entrance to another hall, or anywhere in a
+home without one, lets every way lead through that room: a new routine is drawn
+then, and real evenings have to be selected again. "Start over" in "Set up rooms
+and lamps" discards the floor plan and the settings once you apply it. A vacation
+that is running goes on.
 
 ## During the vacation
 
@@ -132,6 +143,7 @@ the card and start a vacation. Everybody who can log in may end it.
 | Player, storage, permissions | `player.py`, `websocket.py`, `__init__.py` |
 | Evenings and commands, without browser or Home Assistant | `www/engine.js`, `www/learner.js`, `www/setup.js` |
 | What may be planned and what stays in the browser | `www/vacation.js` |
+| Floor plan: windows, doors, entrance, size of rooms | `www/plan.js` |
 | Saving, also with two windows or a lost connection | `www/keeper.js` |
 | Card | `www/card.js`, `www/form.js`, `www/simulator.js`, `www/panel.js`, `www/dom.js`, `www/style.js` |
 | Texts in English and German | `www/i18n.js`, `translations/` |
@@ -142,12 +154,11 @@ everybody.
 
 | Tests | What they cover |
 | --- | --- |
-| `tests/rules.test.mjs` | everything that runs without a browser: evenings, learning, setup, saving, limits, texts |
+| `tests/rules.test.mjs` | everything that runs without a browser: evenings, learning, setup, floor plan, saving, limits, texts |
 | `tests/test_vacation_light.py` | player, permissions and storage in a simulated Home Assistant |
 | `tests/test_disk.py` | the order of slow writes on a real disk |
 | `tests/test_general.py` | nothing from one particular home, both translations complete |
-
-The card itself, meaning what is drawn and clicked, has no automated test here.
+| `tests/browser/run.sh` | the card in a real browser: an empty Home Assistant, several invented homes, from the first login to removing the integration |
 
 ```sh
 node --test tests/
@@ -156,7 +167,16 @@ uv venv --python 3.14
 uv pip install pytest-homeassistant-custom-component==0.13.375 pytest-timeout \
   habluetooth==7.1.2 home-assistant-frontend==20260930.5
 uv run --no-project pytest
+
+tests/browser/run.sh custom_components
 ```
+
+The browser test installs Home Assistant into a cache directory and starts it on
+this machine only, about four minutes per run once the cache is filled. It needs
+Chrome, `uv` and `npm`; exit code 2 means that this environment is broken, not the
+card. `HOMES=tiny,odd` runs some of the homes, `STEPS=a,b,n` some of the steps. The
+update from a version without the floor plan editor is tested only if `OLD` names a
+copy of that version.
 
 A plan is `{lamps: [entity_id], nights: [{date, commands}]}`. A command is
 `[seconds after midnight, index of the lamp, transition, brightness, color]`,

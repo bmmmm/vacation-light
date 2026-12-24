@@ -1,11 +1,13 @@
 // Home Assistant's areas, devices and lamps -> the flat the engine works with. No DOM.
+import { addOpening, hubOf, openingsOf, put } from './plan.js';
+
 export const USES = ['living', 'kitchen', 'bedroom', 'bath', 'hall', 'other'];
 const WORDS = { // first guess from the name of an area; people correct it in the form
   hall: /flur|diele|eingang|korridor|hall|corridor|entry|entrance|foyer/i,
   living: /wohn|stube|living|lounge|family/i,
   kitchen: /küche|kueche|kitchen/i,
   bedroom: /schlaf|bed ?room/i,
-  bath: /\bbad|bath|dusche|shower|\bwc\b|toilet/i,
+  bath: /\bbad|bad\b|bath|dusche|shower|\bwc\b|toilet/i,
 };
 export const guessUse = name => Object.keys(WORDS).find(use => WORDS[use].test(name)) || 'other';
 
@@ -86,9 +88,9 @@ function layout(rooms) {
   return new Map(columns.flatMap((column, x) => column.map((r, y) => [r.id, { x: x * (W + GAP), y: y * (H + GAP) }])));
 }
 
-// The form -> the flat. What people have moved or switched off before stays as it was.
+// The form -> the flat. What people have moved, drawn or switched off before stays as it was.
 export function buildHome(areas, before, random) {
-  const chosen = areas.filter(a => a.on), hub = (chosen.find(a => a.use === 'hall') || chosen[0]).id;
+  const chosen = areas.filter(a => a.on);
   const quiet = { bedroom: 'stay', bath: 'guess' }, taken = new Set();
   const old = new Map(before?.rooms.map(r => [r.id, r])), place = layout(chosen), depth = before ? before.floor.h + GAP : 0;
   let extra = 0;
@@ -96,16 +98,21 @@ export function buildHome(areas, before, random) {
     const known = old.get(a.id);
     const at = known ? { x: known.x, y: known.y } : before ? { x: (extra++) * (W + GAP), y: depth } : place.get(a.id);
     const room = { id: a.id, name: a.name, use: a.use, ...at, w: known?.w ?? W, h: known?.h ?? H, spot: known?.spot ?? [23, 23] };
-    if (a.window) room.window = true;
-    if (a.id === hub) room.door = true;
+    // The answer "visible from the street" wins over the drawing.
+    const openings = known ? openingsOf(known) : [];
+    put(room, !a.window ? openings.filter(o => o.kind !== 'street') : openings.some(o => o.kind === 'street') ? openings
+      : [...openings, { kind: 'street', wall: 'left', at: 0.5 }]);
     if (a.motion) room.motion = a.motion;
     if (quiet[a.use] && !taken.has(a.use)) { room.quiet = quiet[a.use]; taken.add(a.use); }
     return room;
   });
+  const hub = hubOf(rooms, before?.hub);
+  if (!rooms.some(r => r.door)) addOpening(rooms.find(r => r.id === hub), 'entrance', 'bottom');
   const lamps = chosen.flatMap(a => a.lamps.map(({ why, ...lamp }, i, all) => {
     const known = before?.lamps.find(l => l.entity_id === lamp.entity_id);
     if (known?.room === a.id) return { ...known, ...lamp };
-    const at = { x: Math.round(W * (i + 1) / (all.length + 1)), y: 11 + (i % 2) * 9 };
+    const { w, h } = rooms.find(r => r.id === a.id); // it may have another size by now
+    const at = { x: Math.round(w * (i + 1) / (all.length + 1)), y: Math.min(h - 1, 11 + (i % 2) * 9) };
     return { ...lamp, room: a.id, ...at, shape: 'bulb', share: 1, min_stay: 0, ...((known ? known.muted : why) ? { muted: true } : {}) };
   }));
   const same = before && before.hub === hub && rooms.length === before.rooms.length && rooms.every(r => old.get(r.id)?.use === r.use);

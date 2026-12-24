@@ -13,12 +13,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import STORAGE_DIR, Store
 from homeassistant.helpers.typing import ConfigType
 
 from . import websocket
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_CHANGED
 from .player import Player, lit_store, plan_store
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -95,3 +96,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: VacationLightEntry) -> 
         for store in (plan_store, lit_store, setup_store):
             await store(hass).async_remove()
         await hass.async_add_executor_job(remove_broken)
+        async_dispatcher_send(hass, SIGNAL_CHANGED)  # an open page must not go on showing a vacation

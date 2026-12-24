@@ -404,6 +404,15 @@ async def test_unloading_keeps_the_plan_and_removing_deletes_everything(hass, ha
     assert lamps.take() == []
 
 
+async def test_an_open_page_hears_that_the_integration_is_gone(hass, entry, hass_ws_client) -> None:
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"] == {"setup": None, "status": None}
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert (await client.receive_json())["event"] is None
+
+
 def saving(setup, revision="b", before=(None,)):
     return {"type": f"{DOMAIN}/save", "setup": setup, "revision": revision, "before": list(before)}
 

@@ -120,6 +120,9 @@ def async_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 
     @callback
     def tell() -> None:
+        if not hass.config_entries.async_entries(DOMAIN):  # removed
+            connection.send_event(msg["id"], None)
+            return
         with suppress(HomeAssistantError):  # reloading; it tells again when it is back
             runtime = _runtime(hass)
             connection.send_event(msg["id"], {"setup": runtime.setup if connection.user.is_admin else None, "status": runtime.player.status})
