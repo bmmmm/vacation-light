@@ -165,7 +165,7 @@ everybody.
 | `tests/browser/run.sh` | the card in a real browser: an empty Home Assistant, several invented homes, from the first login to removing the integration |
 
 ```sh
-node --test tests/
+node --test tests/*.test.mjs
 
 uv venv --python 3.14
 uv pip install -r tests/requirements.txt

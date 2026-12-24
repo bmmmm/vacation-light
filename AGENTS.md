@@ -13,7 +13,7 @@ all files.
 
 ## Build & test
 
-- `node --test tests/`
+- `node --test tests/*.test.mjs`
 - `uv venv --python 3.14`, `uv pip install -r tests/requirements.txt`,
   `uv run --no-project pytest`
 - `tests/browser/run.sh custom_components` after changes to the card: a real

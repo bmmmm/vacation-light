@@ -1,6 +1,7 @@
 {
   "domain": "vacation_light",
   "name": "Vacation Light",
+  "categories": ["lighting"],
   "codeowners": ["@bmmmm"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "websocket_api"],
