@@ -673,6 +673,7 @@ BAD = {
     "order of nights": plan(evening("2026-07-02"), evening("2026-07-01")),
     "same night": plan(evening("2026-07-01"), evening("2026-07-01")),
     "nights overlap": plan(night("2026-07-01", [20 * H, 0, 0, 9, None], [42 * H + 1, 0, 0, 0, None]), evening("2026-07-02")),
+    "start of the calendar": plan(evening("0001-01-01"), evening("2026-07-01")),
     "end of the calendar": plan(evening("3000-01-01")),
     "order of commands": plan(night("2026-07-01", [20 * H, 0, 0, 9, None], [19 * H, 0, 0, 0, None])),
     "too late": plan(night("2026-07-01", [20 * H, 0, 0, 9, None], [49 * H, 0, 0, 0, None])),

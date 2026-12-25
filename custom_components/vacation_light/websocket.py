@@ -61,7 +61,7 @@ def _date(value: Any) -> str:
         day = date.fromisoformat(value)
     except (TypeError, ValueError) as err:
         raise vol.Invalid("not a date") from err
-    if day.year > 2999:  # the clock ends in the year 9999, a night must not reach beyond
+    if not 2000 <= day.year < 3000:  # the calendar has two ends, and a night must not reach beyond either
         raise vol.Invalid("not a date anybody means")
     return day.isoformat()
 
