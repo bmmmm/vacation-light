@@ -122,12 +122,12 @@ class Instance {
 
     this.devices = [];
     let n = 0;
-    const lamp = (r, i, kind, extra = {}) => this.devices.push({ id: `lamp_${++n}`, name: `${kind} ${n}`, kind, room: r, ...extra });
+    const lamp = (r, kind, extra = {}) => this.devices.push({ id: `lamp_${++n}`, name: `${kind} ${n}`, kind, room: r, ...extra });
     this.home.rooms.forEach(r => {
-      r.lamps.forEach((kind, i) => lamp(r.name, i, kind, { unavailable: r.unavailable }));
+      r.lamps.forEach(kind => lamp(r.name, kind, { unavailable: r.unavailable }));
       if (r.motion) this.devices.push({ id: `motion_${++n}`, name: `Bewegung ${n}`, kind: 'motion', room: r.name });
     });
-    (this.home.loose || []).forEach(kind => lamp(null, 0, kind));
+    (this.home.loose || []).forEach(kind => lamp(null, kind));
     writeFileSync(join(this.config, 'invented.json'), JSON.stringify(this.devices));
     const grouped = this.home.rooms.find(r => r.group);
     const members = grouped ? this.devices.filter(d => d.room === grouped.name && d.kind !== 'motion').map(d => `light.${d.id}`) : [];
@@ -482,9 +482,8 @@ const layout = page => read(page, card => {
 });
 
 async function look(inst, page, name, expected) {
-  const path = await shot(inst, page, name);
+  await shot(inst, page, name);
   for (const finding of (await layout(page)).filter(f => !expected?.test(f)).slice(0, 12)) inst.check(false, `layout ${name}: ${finding}`);
-  return path;
 }
 
 async function setDates(page, first, last) {
@@ -605,7 +604,7 @@ const hitPoint = (page, what, plain = false) => read(page, (card, what, plain) =
     const x = box.left + box.width * fx, y = box.top + box.height * fy, top = card.elementFromPoint(x, y);
     if (!top || !el.contains(top)) continue;
     if (plain && top.closest('[data-lamp], [data-opening], [data-size]')) continue;
-    return { x, y, w: box.width, h: box.height, centre: fx === 0.5 && fy === 0.5 };
+    return { x, y };
   }
   return null;
 }, what, plain);
@@ -640,7 +639,7 @@ async function pull(page, from, ...path) {
 }
 // Screen pixels per unit of the plan.
 const scale = (page, id) => read(page, (card, id) => { const w = card.querySelector(`#plan [data-room="${id}"] .wall`); return w.getBoundingClientRect().width / +w.getAttribute('width'); }, id);
-async function grabSize(inst, page) {
+async function grabSize(page) {
   const at = await hitPoint(page, '[data-size]');
   if (!at) throw new Error(`the size handle cannot be grabbed, it lies under ${await coveredBy(page, '[data-size]')}`);
   return at;
@@ -970,7 +969,7 @@ const STEPS = [
       const before = await evening(page);
       await selectRoom(page, room.id);
       let unit = await scale(page, room.id);
-      await pull(page, await grabSize(inst, page), [8 * unit, 6 * unit]);
+      await pull(page, await grabSize(page), [8 * unit, 6 * unit]);
       let home = await stored(inst, 'the larger size', h => mine(h).w > room.w);
       inst.check(Math.abs(mine(home).w - room.w - 8) <= 1 && Math.abs(mine(home).h - room.h - 6) <= 1, `dragged by 8x6 units: ${room.w}x${room.h} became ${size(home)}`);
       await sleep(300);
@@ -980,12 +979,12 @@ const STEPS = [
       const kept = places(home);
       await showPlan(page);
       unit = await scale(page, room.id);
-      await pull(page, await grabSize(inst, page), [-400, -400], [0, 0]);
+      await pull(page, await grabSize(page), [-400, -400], [0, 0]);
       await sleep(1500);
       inst.check(places(storedHome(inst)) === kept, 'dragging small and large again in one go changed sizes or lamps');
 
       await showPlan(page);
-      await pull(page, await grabSize(inst, page), [-600, -600]);
+      await pull(page, await grabSize(page), [-600, -600]);
       home = await stored(inst, 'the smallest size', h => size(h) === '20x16');
       inst.check(size(home) === '20x16', `smallest size by mouse is ${size(home)}, expected 20x16`);
       invariants(inst, 'at the smallest size');
@@ -1000,7 +999,7 @@ const STEPS = [
       inst.check(size(home) === '23x18', `three Shift+Right and two Shift+Down from 20x16 give ${size(home)} (focus lost?)`);
 
       await showPlan(page);
-      await pull(page, await grabSize(inst, page), [900, 700]);
+      await pull(page, await grabSize(page), [900, 700]);
       home = await stored(inst, 'the largest size', h => size(h) === '120x90');
       inst.check(size(home) === '120x90', `largest size by mouse is ${size(home)}, expected 120x90`);
       await focusOn(page, inRoom(room.id));
@@ -1016,7 +1015,7 @@ const STEPS = [
       await openEditor(inst, page);
       await selectRoom(page, room.id);
       unit = await scale(page, room.id);
-      await pull(page, await grabSize(inst, page), [15 * unit, 10 * unit]);
+      await pull(page, await grabSize(page), [15 * unit, 10 * unit]);
       home = await stored(inst, 'a middle size', h => mine(h).w > room.w);
       await sleep(1500);
       await openDashboard(inst, page, '#plan [data-room]');
@@ -1256,7 +1255,7 @@ const STEPS = [
       inst.check(sizes[0] >= 24, `at 390 px the size handle can be hit on ${sizes[0]} px only`);
       inst.check(sizes[1] >= 24, `at 390 px an opening is ${sizes[1]} px wide to hit`);
 
-      // Suspicion 1: an opening near the lower right corner and the size handle.
+      // An opening near the lower right corner and the size handle.
       for (const [wall, key] of [['right', 'ArrowDown'], ['bottom', 'ArrowRight']]) {
         home = storedHome(inst);
         const n = openingIndex(home, id, 'door');
@@ -1290,7 +1289,7 @@ const STEPS = [
       const later = storedHome(inst), at = h => openings(h.rooms.find(r => r.id === id))[w].at;
       inst.check(sizeOf(later) === sizeOf(prior) && at(later) < at(prior), `dragging a window at the lower end of the right wall by its middle (the press goes to ${spot.gets}): room ${sizeOf(prior)} became ${sizeOf(later)}, window at ${at(prior).toFixed(2)} became ${at(later).toFixed(2)}`);
 
-      // Suspicion 2: several openings in one room.
+      // Several openings in one room.
       await reset(inst);
       await openEditor(inst, page);
       await selectRoom(page, id);
