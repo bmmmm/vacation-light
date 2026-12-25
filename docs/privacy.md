@@ -17,12 +17,13 @@
   you come home and go to bed. More chance blurs more, the invented routine tells
   nothing about you.
 - Until it is played, the plan is a file in Home Assistant's storage and
-  therefore in its backups. Every night is deleted as soon as it is over, the
-  rest when you end the vacation or remove the integration. Old backups keep
-  what they had.
+  therefore in its backups. Every night is deleted an hour after its last
+  command or when the next one begins, the rest when you end the vacation or
+  remove the integration. Old backups keep what they had.
 - Rooms, lamps and settings are stored as well and sent to administrators only.
   Everybody else who is logged in sees whether a vacation is running, its first
-  and last evening and the button that ends it.
+  and last evening, the button that ends it and whether a lamp does not follow the
+  plan. Which lamp that is stands in the log only.
 - No log line, state or event of this integration says when something will
   happen. The history of your lamps shows afterwards when they were on, as for
   every other lamp.

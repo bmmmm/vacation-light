@@ -3,6 +3,7 @@
 | Part | Files |
 | --- | --- |
 | Player, storage, permissions | `player.py`, `websocket.py`, `__init__.py` |
+| Lamps that do not follow the plan | `deviations.py` |
 | Evenings and commands, without browser or Home Assistant | `www/engine.js`, `www/learner.js`, `www/setup.js` |
 | What may be planned and what stays in the browser | `www/vacation.js` |
 | Floor plan: windows, doors, entrance, size of rooms | `www/plan.js` |
@@ -18,6 +19,7 @@ everybody.
 | --- | --- |
 | `tests/rules.test.mjs` | everything that runs without a browser: evenings, learning, setup, floor plan, saving, limits, texts |
 | `tests/test_vacation_light.py` | player, permissions and storage in a simulated Home Assistant |
+| `tests/test_following.py` | lamps that do not follow the plan: the sensor, and what goes off when a night is over |
 | `tests/test_disk.py` | the order of slow writes on a real disk |
 | `tests/test_general.py` | nothing from one particular home, both translations complete |
 | `tests/browser/run.sh` | the card in a real browser: an empty Home Assistant, several invented homes, from the first login to removing the integration |

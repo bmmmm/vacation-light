@@ -19,11 +19,16 @@ that is running goes on.
 - Only the lamps of the plan are touched. Those that are on when the vacation
   begins with its first command, but should not be, go off. So does a lamp that
   comes on by itself because it got its power back.
+- Every night is over an hour after its last command, or when the next one
+  begins. Lamps of the plan that are on at that moment go off once, for example
+  one that a timer in the app of its maker has turned on. Until then a lamp that
+  somebody turns on by hand stays on, unless its next command turns it off.
 - A lamp that cannot be reached is caught up on as soon as it is back, also when
   it still has to go off after the vacation. A light group counts as reachable
   as long as one of its lamps is, so a missing member is not caught up on.
   Choose the lamps themselves instead of the group.
-- After the vacation only lamps that the plan turned on get an off command.
+- The vacation ends with its last night, so an hour after the last command.
+  Afterwards only lamps that have not taken their off command yet get it again.
 - When Home Assistant restarts during the vacation, lamps of the plan that are on
   but should not be go off, also those that somebody turned on by hand.
 - Disabling the integration turns the lamps off and keeps the plan. Removing it
@@ -55,6 +60,27 @@ that is running goes on.
     - action: button.press
       target:
         entity_id: button.vacation_light_end_vacation
+  ```
+
+- `binary_sensor` "Problem" goes on when a lamp has been on or off against the plan
+  for five minutes: it ignores its commands, has no power while it should be on, or
+  somebody has switched it by hand. It goes off when every lamp is as planned
+  again. Brightness and color do not count, many lamps report them a little off. If
+  a lamp has said itself that it is wrong, a state that its integration only assumes
+  does not settle that. Which lamp it is stands in the log of Home Assistant, not in
+  the sensor, because everybody who is logged in can read that one. To get a message
+  on your phone:
+
+  ```yaml
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.vacation_light_problem
+      from: "off"
+      to: "on"
+  actions:
+    - action: notify.mobile_app_my_phone
+      data:
+        message: A lamp does not follow the vacation plan.
   ```
 
 - The number of nights is fixed at the start, 60 at most. To extend it, start
