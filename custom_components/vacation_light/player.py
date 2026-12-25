@@ -202,7 +202,7 @@ class Player:
         self._timer = None
         now, plan, due = dt_util.utcnow(), self.plan, {}
         lamps, nights = plan["lamps"], plan["nights"]
-        left = len(nights)
+        left, begins = len(nights), "begun" not in plan
         while nights and not self._timer:
             commands = nights[0]["commands"]
             while self._next < len(commands) and due_at(nights[0], commands[self._next]) <= now:
@@ -223,7 +223,7 @@ class Player:
                     self._async_note(entity_id, lit=True)  # it is owed that even if this was the last night
         if "begun" in plan:  # from the first command on, lamps the plan does not name are meant to be off
             for entity_id in lamps:
-                if entity_id not in self._want and entity_id not in due:
+                if (begins or entity_id not in self._want) and entity_id not in due:
                     self._want[entity_id] = OFF
                     if self.hass.states.is_state(entity_id, STATE_ON):
                         due[entity_id] = OFF
@@ -280,11 +280,8 @@ class Player:
             self._entry.async_create_task(self.hass, self._async_write_lit())
 
     @callback
-    def _async_judge(self, entity_id: str, *, said: bool = False) -> None:
-        """Compare a lamp with the plan. Only on and off count: many lamps report brightness and color a little off.
-
-        Said means that the lamp shows this state only now, so not from before its command.
-        """
+    def _async_judge(self, entity_id: str) -> None:
+        """Compare a lamp with the plan. Only on and off count: many lamps report brightness and color a little off."""
         command, state = self._want.get(entity_id), self.hass.states.get(entity_id)
         if command is None:
             return
@@ -296,7 +293,7 @@ class Player:
             wrong = True
         else:  # before and after the vacation the lamps belong to the people: only one that has not gone off yet counts
             wrong = state.state == STATE_ON and ("begun" in (self.plan or ()) or entity_id in self.deviations)
-        self.deviations.async_judge(entity_id, state, on=bool(command[3]), wrong=wrong, said=said)
+        self.deviations.async_judge(entity_id, state, on=bool(command[3]), wrong=wrong)
 
     async def _async_call(self, entity_id: str, command: Command) -> bool:
         """Send one command and return whether the lamp took it."""
@@ -315,7 +312,7 @@ class Player:
     def _async_changed(self, event: Event[EventStateChangedData]) -> None:
         """A lamp is back: catch up. During the vacation it also goes out if it came on by itself."""
         entity_id, old, new = event.data["entity_id"], event.data["old_state"], event.data["new_state"]
-        self._async_judge(entity_id, said=True)
+        self._async_judge(entity_id)
         if not _reachable(new) or (_reachable(old) and old.state != STATE_UNKNOWN) or entity_id not in self._want:
             return
         command = self._want[entity_id]

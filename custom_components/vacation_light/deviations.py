@@ -8,7 +8,7 @@ from functools import partial
 import logging
 from typing import Any
 
-from homeassistant.const import ATTR_ASSUMED_STATE, STATE_OFF, STATE_ON
+from homeassistant.const import ATTR_ASSUMED_STATE
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, callback
 from homeassistant.helpers.event import async_call_later
 
@@ -20,8 +20,10 @@ PATIENCE = 300  # seconds a lamp may be wrong; a restart or a repeated command t
 class Case:
     """One lamp that is wrong."""
 
-    cancel: CALLBACK_TYPE
-    denied: bool | None = None  # the command, on or off, that the lamp itself has denied: a state that is only assumed does not settle that
+    on: bool  # what it should be
+    patience: CALLBACK_TYPE
+    belief: CALLBACK_TYPE | None = None  # runs while the lamp is right again, but its integration only assumes so
+    late: bool = False
     reported: bool = False
 
 
@@ -43,30 +45,53 @@ class Deviations:
         return any(case.reported for case in self._cases.values())
 
     @callback
-    def async_judge(self, entity_id: str, state: State | None, *, on: bool, wrong: bool, said: bool) -> None:
-        """Take note of what a lamp shows, whether it should be on, and whether it has said so since it was told."""
+    def async_judge(self, entity_id: str, state: State | None, *, on: bool, wrong: bool) -> None:
+        """Take note of what a lamp shows. A state that is only assumed is believed if the lamp does not deny it in time."""
         case = self._cases.get(entity_id)
-        assumed = state is not None and bool(state.attributes.get(ATTR_ASSUMED_STATE))
+        if case and case.on is not on:  # told something else: the time starts again
+            self._async_settle(entity_id)
+            case = None
         if wrong:
             if case is None:
-                case = self._cases[entity_id] = Case(async_call_later(self._hass, PATIENCE, partial(self._async_report, entity_id)))
-            if said and not assumed and state is not None and state.state in (STATE_ON, STATE_OFF):
-                case.denied = on
-        elif case and not (assumed and case.denied is on):
-            case.cancel()
-            del self._cases[entity_id]
-            if case.reported:
-                self._tell()
+                case = self._cases[entity_id] = Case(on, async_call_later(self._hass, PATIENCE, partial(self._async_late, entity_id)))
+            if case.belief:
+                case.belief()
+                case.belief = None
+            self._async_report(entity_id)
+        elif case and not (state and state.attributes.get(ATTR_ASSUMED_STATE)):
+            self._async_settle(entity_id)
+        elif case and not case.belief:
+            case.belief = async_call_later(self._hass, PATIENCE, partial(self._async_settle, entity_id))
 
     @callback
     def async_clear(self) -> None:
         """Forget everything: another plan or none."""
         for case in self._cases.values():
-            case.cancel()
+            self._async_cancel(case)
         self._cases.clear()
 
     @callback
-    def _async_report(self, entity_id: str, _now: Any) -> None:
-        self._cases[entity_id].reported = True
-        _LOGGER.warning("%s does not follow the plan", entity_id)
-        self._tell()
+    def _async_cancel(self, case: Case) -> None:
+        case.patience()
+        if case.belief:
+            case.belief()
+
+    @callback
+    def _async_settle(self, entity_id: str, _now: Any = None) -> None:
+        case = self._cases.pop(entity_id)
+        self._async_cancel(case)
+        if case.reported:
+            self._tell()
+
+    @callback
+    def _async_late(self, entity_id: str, _now: Any) -> None:
+        self._cases[entity_id].late = True
+        self._async_report(entity_id)
+
+    @callback
+    def _async_report(self, entity_id: str) -> None:
+        case = self._cases[entity_id]
+        if case.late and not case.belief and not case.reported:
+            case.reported = True
+            _LOGGER.warning("%s does not follow the plan", entity_id)
+            self._tell()

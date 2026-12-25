@@ -23,8 +23,8 @@ that is running goes on.
   begins. Lamps of the plan that are on at that moment go off once, for example
   one that a timer in the app of its maker has turned on. Until then a lamp that
   somebody turns on by hand stays on, unless its next command turns it off. If
-  Home Assistant is not running when the last night ends, that night turns nothing
-  off: people may be back by then.
+  Home Assistant is not running when the last night ends, only lamps that the plan
+  has turned on go off when it is back: people may be at home by then.
 - A lamp that cannot be reached is caught up on as soon as it is back, also when
   it still has to go off after the vacation. A light group counts as reachable
   as long as one of its lamps is, so a missing member is not caught up on and is
@@ -69,9 +69,9 @@ that is running goes on.
   for five minutes: it ignores its commands, has no power while it should be on, or
   somebody has switched it by hand. It goes off when every lamp is as planned
   again or the vacation is ended, and starts anew when Home Assistant restarts.
-  Brightness and color do not count, many lamps report them a little off. If a lamp
-  itself has reported that it did not follow, a state that its integration only
-  assumes does not settle that. Which lamp it is stands in the log of Home Assistant, not in
+  Brightness and color do not count, many lamps report them a little off. If the
+  integration of a lamp only assumes that it is as planned again, the lamp has five
+  minutes to deny that. Which lamp it is stands in the log of Home Assistant, not in
   the sensor, because everybody who is logged in can read that one. To get a message
   on your phone:
 
