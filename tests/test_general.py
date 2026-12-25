@@ -34,4 +34,4 @@ def test_translations_match() -> None:
         return {path} if isinstance(value, str) else {k for name, v in value.items() for k in keys(v, f"{path}/{name}")}
 
     english, german = (keys(json.loads((COMPONENT / "translations" / f"{name}.json").read_text())) for name in ("en", "de"))
-    assert english == german and len(english) == 4
+    assert english == german and len(english) == 5

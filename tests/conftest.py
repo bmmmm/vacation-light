@@ -46,6 +46,8 @@ def two() -> dict[str, Any]:  # a new one every time, the player uses its plan u
 class Lamps:
     """Two lamps that remember what they were told."""
 
+    obey = False  # whether they also show what they were told
+
     def __init__(self, hass) -> None:
         self.hass, self.calls, self.broken, self.slow = hass, [], set(), {}
         for service in ("turn_on", "turn_off"):
@@ -60,6 +62,8 @@ class Lamps:
             await self.slow[entity_id].wait()
         if entity_id in self.broken:
             raise HomeAssistantError("the lamp says no")
+        if self.obey:
+            self.hass.states.async_set(entity_id, call.service.removeprefix("turn_"))
 
     def take(self) -> list[Any]:
         """Return the calls since the last time, short: lamp, brightness."""

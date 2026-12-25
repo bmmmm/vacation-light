@@ -1,9 +1,9 @@
 """Play a finished plan. This module neither learns nor calculates anything.
 
-The plan is stored because it has to survive a restart. A night is deleted as soon as it is
-over, the rest when the vacation ends or somebody stops it. Next to it stands which lamps are on
-because of a plan: they are owed an off command, whatever happens to the plan. Times never go
-into a log, a state or an event.
+The plan is stored because it has to survive a restart. A night is over an hour after its last
+command and is deleted then, the rest when the vacation ends or somebody stops it. Next to it
+stands which lamps are on because of a plan: they are owed an off command, whatever happens to
+the plan. Times never go into a log, a state or an event.
 """
 
 from __future__ import annotations
@@ -12,11 +12,12 @@ import asyncio
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import date, datetime, time, timedelta
+from functools import partial
 import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_ENTITY_ID, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -25,11 +26,13 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SIGNAL_CHANGED
+from .deviations import Deviations
 
 _LOGGER = logging.getLogger(__name__)
 TIMEOUT = 20  # seconds a lamp may take
 RETRY = 60  # seconds until a failed command goes out again; a lamp behind a busy cloud needs the pause
 LONGEST_PAUSE = 1800  # the pause grows with every failure, but the lamp is never given up
+AFTERWARDS = 3600  # seconds from the last command of a night until it is over
 
 # [seconds after midnight, index of the lamp, transition, brightness, color]. Brightness 0 is off.
 # Color is a color temperature in kelvin, [hue, saturation] or None.
@@ -51,6 +54,12 @@ def due_at(night: dict[str, Any], command: Command) -> datetime:
     """Return when a command is due by the clock on the wall. In UTC, which has no hour twice."""
     clock = datetime.combine(date.fromisoformat(night["date"]), time()) + timedelta(seconds=command[0])
     return dt_util.as_utc(clock.replace(tzinfo=dt_util.get_default_time_zone()))
+
+
+def over_at(nights: list[dict[str, Any]]) -> datetime:
+    """Return when the first night is over: some time after its last command, at the latest when the next one begins."""
+    end = due_at(nights[0], nights[0]["commands"][-1]) + timedelta(seconds=AFTERWARDS)
+    return min([end, *(due_at(night, night["commands"][0]) for night in nights[1:2])])
 
 
 def service_call(command: Command) -> tuple[str, dict[str, Any]]:
@@ -77,6 +86,7 @@ class Player:
         """Start without a plan."""
         self.hass = hass
         self.plan: dict[str, Any] | None = None
+        self.deviations = Deviations(hass, partial(async_dispatcher_send, hass, SIGNAL_CHANGED))
         self._entry = entry
         self._plan_store, self._lit_store = plan_store(hass), lit_store(hass)
         self._lock, self._disk = asyncio.Lock(), asyncio.Lock()
@@ -170,6 +180,7 @@ class Player:
             if cancel:
                 cancel()
         self._timer = self._watch = None
+        self.deviations.async_clear()
 
     @callback
     def _async_play(self, plan: dict[str, Any] | None) -> None:
@@ -198,11 +209,17 @@ class Player:
                 due[lamps[commands[self._next][1]]] = commands[self._next]
                 self._next += 1
                 plan["begun"] = True
-            if self._next < len(commands):
-                self._timer = async_track_point_in_time(self.hass, self._async_advance, due_at(nights[0], commands[self._next]))
+            when = due_at(nights[0], commands[self._next]) if self._next < len(commands) else over_at(nights)
+            if when > now:
+                self._timer = async_track_point_in_time(self.hass, self._async_advance, when)
             else:
                 nights.pop(0)
                 self._next = 0
+        if len(nights) < left:  # every night ends dark: once, a lamp goes off that came on by itself, for example by a timer in its own app
+            for entity_id in lamps:
+                if entity_id in self._want and entity_id not in due and self.hass.states.is_state(entity_id, STATE_ON):
+                    due[entity_id] = OFF
+                    self._async_note(entity_id, lit=True)  # it is owed that even if this was the last night
         if "begun" in plan:  # from the first command on, lamps the plan does not name are meant to be off
             for entity_id in lamps:
                 if entity_id not in self._want and entity_id not in due:
@@ -221,6 +238,7 @@ class Player:
         for entity_id, command in commands.items():
             self._want[entity_id] = command
             self._missed.add(entity_id)
+            self._async_judge(entity_id)
             if entity_id not in self._tasks:
                 self._wake[entity_id] = asyncio.Event()
                 self._tasks[entity_id] = self._entry.async_create_background_task(self.hass, self._async_serve(entity_id), f"{DOMAIN} {entity_id}", eager_start=False)
@@ -258,7 +276,24 @@ class Player:
         """Remember which lamps are on because of the plan, also across a restart."""
         if lit != (entity_id in self._lit):
             (self._lit.add if lit else self._lit.discard)(entity_id)
+            self._async_judge(entity_id)
             self._entry.async_create_task(self.hass, self._async_write_lit())
+
+    @callback
+    def _async_judge(self, entity_id: str) -> None:
+        """Compare a lamp with the plan. Only on and off count: many lamps report brightness and color a little off."""
+        command, state = self._want.get(entity_id), self.hass.states.get(entity_id)
+        if command is None:
+            return
+        if command[3]:
+            wrong = state is None or state.state != STATE_ON
+        elif state is None or state.state == STATE_OFF:
+            wrong = False
+        elif entity_id in self._lit:  # it has not got its off command, and nobody knows whether it is still on
+            wrong = True
+        else:  # after the vacation the lamps belong to the people: only one that has not gone off since then counts
+            wrong = state.state == STATE_ON and (self.plan is not None or entity_id in self.deviations)
+        self.deviations.async_judge(entity_id, state, wrong=wrong)
 
     async def _async_call(self, entity_id: str, command: Command) -> bool:
         """Send one command and return whether the lamp took it."""
@@ -277,6 +312,7 @@ class Player:
     def _async_changed(self, event: Event[EventStateChangedData]) -> None:
         """A lamp is back: catch up. During the vacation it also goes out if it came on by itself."""
         entity_id, old, new = event.data["entity_id"], event.data["old_state"], event.data["new_state"]
+        self._async_judge(entity_id)
         if not _reachable(new) or (_reachable(old) and old.state != STATE_UNKNOWN) or entity_id not in self._want:
             return
         command = self._want[entity_id]

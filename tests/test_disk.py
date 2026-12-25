@@ -56,6 +56,8 @@ async def test_a_stop_while_a_night_is_being_deleted(hass, disk, lamps, at) -> N
     assert files(disk) == [f"{DOMAIN}.plan"]
     await at("2026-07-01 18:00")
     await at("2026-07-01 23:00")
+    await at("2026-07-02 00:00")
+    assert entry.runtime_data.player.status["nights"] == 1
     await entry.runtime_data.player.async_stop()
     await hass.async_block_till_done()
     assert files(disk) == []
@@ -82,6 +84,8 @@ async def test_removing_while_a_night_is_being_deleted(hass, disk, lamps, at) ->
     await entry.runtime_data.player.async_start(two())
     await at("2026-07-01 18:00")
     await at("2026-07-01 23:00")
+    await at("2026-07-02 00:00")
+    assert entry.runtime_data.player.status["nights"] == 1
     await hass.config_entries.async_remove(entry.entry_id)
     await settle(hass)
     assert files(disk) == []

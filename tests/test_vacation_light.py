@@ -53,11 +53,16 @@ async def test_every_played_night_is_deleted(hass, hass_storage, entry, lamps, a
     await at("2026-07-01 22:59")
     assert player.status["nights"] == 2
     await at("2026-07-01 23:00")
-    await at("2026-07-01 23:01")
+    await at("2026-07-01 23:59")
+    assert player.status["nights"] == 2
+    await at("2026-07-02 00:00")
+    await at("2026-07-02 00:01")
     assert [n["date"] for n in stored(hass_storage)["nights"]] == ["2026-07-02"]
     assert player.status == {"nights": 1, "first": "2026-07-02", "last": "2026-07-02"}
     await at("2026-07-02 22:00")
     await at("2026-07-02 23:00")
+    assert hass.states.get("binary_sensor.vacation_light_vacation").state == "on"
+    await at("2026-07-03 00:00")
     assert stored(hass_storage) is None
     assert player.status is None
     assert hass.states.get("binary_sensor.vacation_light_vacation").state == "off"
@@ -249,8 +254,8 @@ async def test_a_lamp_that_was_never_there_belongs_to_the_people_afterwards(hass
     """Without power for the whole vacation. The switch at the wall brings it back, and then it has to stay on."""
     hass.states.async_set(DESK, "unavailable")
     await entry.runtime_data.player.async_start(plan(evening("2026-07-01")))
-    for time in ("18:00", "19:00", "19:05", "20:00", "23:00"):
-        await at(f"2026-07-01 {time}")
+    for time in ("07-01 18:00", "07-01 19:00", "07-01 19:05", "07-01 20:00", "07-01 23:00", "07-02 00:00"):
+        await at(f"2026-{time}")
     assert lamps.take() == [(HALL, 100), (HALL, 0)]
     assert entry.runtime_data.player.status is None and stored(hass_storage, "lit") is None
     hass.states.async_set(DESK, "on")
@@ -260,8 +265,8 @@ async def test_a_lamp_that_was_never_there_belongs_to_the_people_afterwards(hass
 
 async def test_after_the_vacation_a_lamp_that_was_dark_belongs_to_the_people(hass, entry, lamps, at) -> None:
     await entry.runtime_data.player.async_start(plan(evening("2026-07-01")))
-    for time in ("18:00", "19:00", "19:05", "20:00", "23:00"):
-        await at(f"2026-07-01 {time}")
+    for time in ("07-01 18:00", "07-01 19:00", "07-01 19:05", "07-01 20:00", "07-01 23:00", "07-02 00:00"):
+        await at(f"2026-{time}")
     lamps.take()
     hass.states.async_set(DESK, "unavailable")
     hass.states.async_set(DESK, "on")
@@ -351,9 +356,10 @@ async def test_a_missed_last_command_is_caught_up(hass, entry, lamps, at) -> Non
     hass.states.async_set(DESK, "unavailable")
     lamps.take()
     await at("2026-07-01 23:00")
+    await at("2026-07-02 00:00")
     assert entry.runtime_data.player.status is None and lamps.take() == []
     hass.states.async_set(DESK, "on")
-    await at("2026-07-01 23:30")
+    await at("2026-07-02 00:30")
     assert lamps.take() == [(DESK, 0)]
 
 
@@ -558,6 +564,7 @@ async def test_a_restart_does_not_forget_a_lamp(hass, hass_storage, entry, lamps
     await at("2026-07-01 22:00")
     hass.states.async_set(DESK, "unavailable")
     await at("2026-07-01 23:00")
+    await at("2026-07-02 00:00")
     assert stored(hass_storage) is None and stored(hass_storage, "lit") == [DESK]
     assert await hass.config_entries.async_reload(entry.entry_id)
     await at("2026-07-02 09:00")
@@ -642,7 +649,7 @@ async def test_the_hour_that_comes_twice(hass, hass_storage, lamps, freezer, mon
     for _ in range(500):
         await asyncio.sleep(0)
     assert lamps.take() == [(DESK, 0 if fold else 90)]  # half past two is the first one
-    assert len(timers) == 1 - fold
+    assert len(timers) == 1  # for the last command or for the end of the night
 
 
 def test_times_are_those_on_the_wall(hass) -> None:

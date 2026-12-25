@@ -8,7 +8,7 @@
     }
   },
   "entity": {
-    "binary_sensor": { "active": { "name": "Urlaub" } },
+    "binary_sensor": { "active": { "name": "Urlaub" }, "problem": { "name": "Problem" } },
     "button": { "stop": { "name": "Urlaub beenden" } }
   }
 }
