@@ -7,7 +7,7 @@
 # [cache dir] keeps the venv and node_modules between runs (default: a folder in the temp directory).
 # Environment: CHROME (browser binary), PYTHON (3.14), HOMES=ordinary,tiny,tiny-sensor,odd,nothing,upgrade,
 # STEPS=a,b,... (an unknown name is an error), OLD=<component from before the floor plan editor, for "upgrade">
-# Exit code: that of the browser script; anything that does not install or start is a failure.
+# Exit code: that of the browser script, or 2 if something does not install.
 set -euo pipefail
 
 HA_VERSION=2026.12.3
@@ -46,6 +46,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
+trap 'die "the environment is broken"' ERR
 export UV_CACHE_DIR="$cache/uv"
 venv="$cache/venv-$HA_VERSION"
 [ -x "$venv/bin/python" ] || uv venv -q -p "${PYTHON:-3.14}" "$venv"
@@ -63,6 +64,8 @@ fi
 
 chrome=${CHROME:-$(ls -d "$HOME"/Library/Caches/ms-playwright/chromium-*/chrome-mac*/"Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" 2>/dev/null | sort -V | tail -1 || true)}
 [ -x "$chrome" ] || die "no Chromium found, set CHROME"
+
+trap - ERR
 
 # The script runs next to node_modules; nothing is written into the repository.
 cp "$here/setup.mjs" "$work/setup.mjs"
