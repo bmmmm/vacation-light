@@ -143,6 +143,7 @@ async def test_a_lamp_that_stays_dark(hass, entry, lamps, at, problem, caplog) -
     await at("2026-07-01 18:05")
     assert problem()
     assert set(hass.states.get(PROBLEM).attributes) == {"device_class", "friendly_name"}  # everybody can read them
+    hass.states.async_set(DESK, "off", {"brightness": None})  # says it again
     await at("2026-07-01 18:30")
     assert [r.getMessage() for r in caplog.records if "does not follow" in r.getMessage()] == [f"{DESK} does not follow the plan"]
     hass.states.async_set(DESK, "on")
@@ -157,6 +158,16 @@ async def test_a_lamp_that_is_on_against_the_plan(hass, evening_over, lamps, at,
     assert problem()
     await at("2026-07-02 00:00")
     assert lamps.take() == [(HALL, 0)] and not problem()
+
+
+async def test_a_lamp_that_is_on_against_the_plan_is_deleted(hass, evening_over, lamps, at, problem) -> None:
+    await evening_over(two())
+    hass.states.async_set(HALL, "on")
+    await at("2026-07-01 23:05")
+    assert problem()
+    hass.states.async_remove(HALL)
+    await at("2026-07-01 23:06")
+    assert not problem()
 
 
 async def test_short_deviations_do_not_add_up(hass, entry, lamps, at, problem) -> None:
