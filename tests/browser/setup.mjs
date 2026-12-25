@@ -4,12 +4,19 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, cpSync, rmSync, writeFileSync, unlinkSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const { VL_WORK: WORK, VL_VENV: VENV, VL_CHROME: CHROME } = process.env;
 const ZONE = 'Europe/Berlin';
 const DOMAIN = 'vacation_light';
+const MACOS = process.platform === 'darwin';
+// macOS: start() puts Home Assistant into a sandbox. Elsewhere this script must have no network itself.
+if (!MACOS && Object.keys(networkInterfaces()).some(name => name !== 'lo')) {
+  console.error('setup.mjs: there is a network here, start this through run.sh');
+  process.exit(2);
+}
 
 /* ---------- the homes: one entry each ---------- */
 // lamps: abilities. use: what the form should guess from the name. window: ticked as visible from the street.
@@ -81,6 +88,8 @@ function complaints(text, restarted) {
   for (const record of text.split(/^(?=\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)/m)) {
     // A restart closes the websocket of the open pages while Home Assistant still writes to them.
     if (restarted && record.includes('Cannot write to closing transport')) continue;
+    // A library for camera pictures that not every Linux has; nothing here uses a camera.
+    if (!MACOS && record.includes('Error loading libturbojpeg')) continue;
     for (const line of record.split('\n')) {
       if (/We found a custom integration/.test(line)) continue;
       // The test itself asks as the guest for what only administrators may do; Home Assistant logs each refusal.
@@ -151,7 +160,9 @@ class Instance {
 
   async start() {
     const out = openSync(this.log, 'a');
-    this.ha = spawn('/usr/bin/sandbox-exec', ['-f', this.profile, join(VENV, 'bin', 'hass'), '--skip-pip', '--log-no-color', '-c', this.config], { cwd: this.dir, stdio: ['ignore', out, out] });
+    const command = [join(VENV, 'bin', 'hass'), '--skip-pip', '--log-no-color', '-c', this.config];
+    if (MACOS) command.unshift('/usr/bin/sandbox-exec', '-f', this.profile);
+    this.ha = spawn(command[0], command.slice(1), { cwd: this.dir, stdio: ['ignore', out, out] });
     closeSync(out);
     this.pidFile = join(WORK, 'pids', `ha-${this.home.id}`);
     writeFileSync(this.pidFile, String(this.ha.pid));

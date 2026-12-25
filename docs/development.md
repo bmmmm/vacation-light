@@ -36,7 +36,8 @@ tests/browser/run.sh custom_components
 
 The browser test installs Home Assistant into a cache directory and starts it on
 this machine only, about four minutes per run once the cache is filled. It needs
-Chrome, `uv` and `npm`; exit code 2 means that this environment is broken, not the
+Chrome, `uv` and `npm`, on Linux also `bwrap`, `ip` and the path of the browser in
+`CHROME`; exit code 2 means that this environment is broken, not the
 card. `HOMES=tiny,odd` runs some of the homes, `STEPS=a,b,n` some of the steps. The
 update from a version without the floor plan editor is tested only if `OLD` names a
 copy of that version.

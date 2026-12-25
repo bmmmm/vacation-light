@@ -65,6 +65,17 @@ fi
 chrome=${CHROME:-$(ls -d "$HOME"/Library/Caches/ms-playwright/chromium-*/chrome-mac*/"Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" 2>/dev/null | sort -V | tail -1 || true)}
 [ -x "$chrome" ] || die "no Chromium found, set CHROME"
 
+# On Linux the script, Home Assistant and the browser share a namespace that has only the loopback
+# interface. Home Assistant's discovery needs a route for multicast, which therefore ends there too.
+# The empty /run hides the sockets of services that do have a network, such as the name resolver.
+# On macOS setup.mjs puts Home Assistant into a sandbox.
+offline=()
+if [ "$(uname)" = Linux ]; then
+  offline=(bwrap --dev-bind / / --tmpfs /run --unshare-user --unshare-net --cap-add CAP_NET_ADMIN --die-with-parent
+    sh -c 'ip route add 224.0.0.0/4 dev lo && exec "$@"' sh)
+  "${offline[@]}" true || die "cannot start a process without a network, this needs bwrap and ip"
+fi
+
 trap - ERR
 
 # The script runs next to node_modules; nothing is written into the repository.
@@ -75,7 +86,7 @@ cp -R "$here/invented" "$work/invented"
 find "$work/component" "$work/invented" -name __pycache__ -prune -exec rm -rf {} +
 
 # A background job and wait, so that a signal reaches the trap at once.
-VL_WORK="$work" VL_VENV="$venv" VL_CHROME="$chrome" node "$work/setup.mjs" &
+VL_WORK="$work" VL_VENV="$venv" VL_CHROME="$chrome" ${offline[@]+"${offline[@]}"} node "$work/setup.mjs" &
 node_pid=$!
 echo "$node_pid" >"$work/pids/node"
 status=0
