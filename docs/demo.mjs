@@ -2,7 +2,7 @@
 //
 //   CHROME=<browser binary> node docs/demo.mjs <folder with node_modules/puppeteer-core>
 //
-// Needs ffmpeg. The clock of the page is moved by hand, so every run gives the same pictures.
+// Needs ffmpeg. The clock of the page is moved by hand, so every run shows the same evening.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
