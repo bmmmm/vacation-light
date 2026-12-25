@@ -321,13 +321,18 @@ async def test_the_next_command_is_another_question(hass, entry, lamps, at, prob
     hass.states.async_set(DESK, "off", {"assumed_state": True})
     await at("2026-07-01 23:01")
     assert not problem()
+    hass.states.async_set(DESK, "on")  # now it denies that as well
+    hass.states.async_set(DESK, "off", {"assumed_state": True})
+    await at("2026-07-01 23:06")
+    assert problem()
 
 
 async def test_a_lamp_that_can_only_assume(hass, entry, lamps, at, problem) -> None:
     hass.states.async_set(DESK, "off", {"assumed_state": True})
     await entry.runtime_data.player.async_start(two())
     await at("2026-07-01 18:00")
-    hass.states.async_set(DESK, "on", {"assumed_state": True})
+    for state in ("on", "off", "on"):  # somebody switches it off and on again
+        hass.states.async_set(DESK, state, {"assumed_state": True})
     await at("2026-07-01 18:30")
     assert not problem()
 
