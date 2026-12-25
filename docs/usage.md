@@ -71,7 +71,8 @@ that is running goes on.
   again or the vacation is ended, and starts anew when Home Assistant restarts.
   Brightness and color do not count, many lamps report them a little off. If the
   integration of a lamp only assumes that it is as planned again, the lamp has five
-  minutes to deny that. Which lamp it is stands in the log of Home Assistant, not in
+  minutes to deny that. After the vacation only a lamp that has not gone off since
+  its end counts. Which lamp it is stands in the log of Home Assistant, not in
   the sensor, because everybody who is logged in can read that one. To get a message
   on your phone:
 

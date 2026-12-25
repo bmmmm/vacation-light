@@ -377,6 +377,43 @@ async def test_every_change_between_on_and_off_has_its_own_five_minutes(hass, en
     assert problem()  # it did not go off
 
 
+@pytest.mark.parametrize("sure", [{}, ASSUMED])
+async def test_somebody_ends_the_vacation_and_turns_a_lamp_on(hass, entry, lamps, at, problem, sure) -> None:
+    """That the lamp went off before is only assumed. It belongs to the people all the same."""
+    await entry.runtime_data.player.async_start(two())
+    await at("2026-07-01 18:00")
+    hass.states.async_set(DESK, "on")
+    await at("2026-07-01 18:30")
+    await entry.runtime_data.player.async_stop()
+    await at("2026-07-01 18:30:01")
+    hass.states.async_set(DESK, "off", ASSUMED)
+    await at("2026-07-01 18:32")
+    hass.states.async_set(DESK, "on", sure)
+    for minute in range(33, 60):
+        await at(f"2026-07-01 18:{minute}")
+        assert not problem()
+
+
+async def test_a_problem_that_goes_on_is_told_once(hass, entry, lamps, at, problem, caplog) -> None:
+    """The lamp loses its power while it is on. The next command, to go off, changes nothing about that."""
+    lamps.obey = True
+    await entry.runtime_data.player.async_start(two())
+    await at("2026-07-01 18:00")
+    await at("2026-07-01 22:30")
+    hass.states.async_set(DESK, "unavailable")
+    await at("2026-07-01 22:35")
+    for time in ("22:36", "23:00", "23:01", "23:06", "23:30"):
+        await at(f"2026-07-01 {time}")
+        assert problem()
+    assert caplog.text.count("does not follow") == 1
+    lamps.obey = False
+    hass.states.async_set(DESK, "off", ASSUMED)
+    await at("2026-07-01 23:31")
+    assert problem()
+    await at("2026-07-01 23:36")
+    assert not problem()
+
+
 async def test_a_lamp_that_can_only_assume(hass, entry, lamps, at, problem) -> None:
     hass.states.async_set(DESK, "off", ASSUMED)
     await entry.runtime_data.player.async_start(two())

@@ -36,8 +36,9 @@ class Deviations:
         self._cases: dict[str, Case] = {}
 
     def __contains__(self, entity_id: str) -> bool:
-        """Return whether a lamp is wrong, however short."""
-        return entity_id in self._cases
+        """Return whether a lamp is wrong, however short, and has shown nothing else since."""
+        case = self._cases.get(entity_id)
+        return case is not None and not case.belief
 
     @property
     def found(self) -> bool:
@@ -48,12 +49,13 @@ class Deviations:
     def async_judge(self, entity_id: str, state: State | None, *, on: bool, wrong: bool) -> None:
         """Take note of what a lamp shows. A state that is only assumed is believed if the lamp does not deny it in time."""
         case = self._cases.get(entity_id)
-        if case and case.on is not on:  # told something else: the time starts again
+        if case and case.on is not on and not (wrong and case.reported):  # told something else: the time starts again
             self._async_settle(entity_id)
             case = None
         if wrong:
             if case is None:
                 case = self._cases[entity_id] = Case(on, async_call_later(self._hass, PATIENCE, partial(self._async_late, entity_id)))
+            case.on = on
             if case.belief:
                 case.belief()
                 case.belief = None
