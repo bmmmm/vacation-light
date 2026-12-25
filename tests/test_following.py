@@ -424,6 +424,17 @@ async def test_a_lamp_that_can_only_assume(hass, entry, lamps, at, problem) -> N
     assert not problem()
 
 
+async def test_the_next_command_asks_for_what_the_lamp_shows(hass, entry, lamps, at, problem) -> None:
+    """It stayed dark, now it should. That this is only assumed makes no difference."""
+    hass.states.async_set(DESK, "off", ASSUMED)
+    await entry.runtime_data.player.async_start(two())
+    await at("2026-07-01 18:00")
+    await at("2026-07-01 18:05")
+    assert problem()
+    await at("2026-07-01 23:00")
+    assert not problem()
+
+
 async def test_before_the_first_command_no_lamp_is_wrong(hass, entry, lamps, at, problem) -> None:
     hass.states.async_set(DESK, "on")
     await entry.runtime_data.player.async_start(two())
