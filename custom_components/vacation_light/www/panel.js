@@ -3,7 +3,7 @@ import { el } from './dom.js';
 import { MAX_NIGHTS, MIN_RANDOM, datesBetween, later, reason, today } from './vacation.js';
 
 // card: { hass, t, language, chosen }, chosen keeps the dates while the card draws itself again.
-// offer: { stops(dates), notes(dates), draft(dates) }, missing for people who may only end a vacation.
+// offer: { stops(dates), notes(), draft(dates) }, missing for people who may only end a vacation.
 export function vacationPanel(card, status, offer) {
   const { t, language } = card, now = () => today(card.hass.config.time_zone);
   const dateText = date => new Date(date).toLocaleDateString(language, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'long' });

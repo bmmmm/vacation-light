@@ -11,7 +11,7 @@ import { draft, follows, keepable, obstacles, secretChance } from './vacation.js
 const NS = 'http://www.w3.org/2000/svg';
 const TOOLS = [['street', 'tool_street'], ['window', 'tool_window'], ['door', 'tool_door'], ['entrance', 'tool_entrance'], ['remove', 'tool_remove']];
 const NAMES = { ...Object.fromEntries(TOOLS), entrance: 'entrance' }; // what an opening is called
-const MARGIN = { x: 24, y: 24 }; // to move rooms to while editing, on every side of the home
+const MARGIN = 24; // to move rooms to while editing, on every side of the home
 
 const template = t => `
   <ha-card><div class="app">
@@ -70,7 +70,7 @@ const template = t => `
 
     <section class="layers" id="layers" aria-label="${t('mix')}"></section>
     <section class="evening" id="evening" aria-label="${t('evening')}"></section>
-    <div class="actions" id="setup-again"><button type="button" id="edit">${t('setup')}</button></div>
+    <div class="actions"><button type="button" id="edit">${t('setup')}</button></div>
   </div></ha-card>`;
 
 // card: { hass, t, language, routes, chosen, save(setup), edit() }; hass is always the current one.
@@ -189,7 +189,7 @@ export function simulator(root, card, setup, status) {
   function buildPlan() {
     const plan = $('plan'), { w, h } = home.floor;
     const streets = WALLS.filter(wall => home.rooms.some(r => openingsOf(r).some(o => o.kind === 'street' && o.wall === wall)));
-    const [left, top, right, bottom] = WALLS.map(wall => arranging ? (upright(wall) ? MARGIN.x : MARGIN.y) : streets.includes(wall) ? 10 : 0.5);
+    const [left, top, right, bottom] = WALLS.map(wall => arranging ? MARGIN : streets.includes(wall) ? 10 : 0.5);
     plan.setAttribute('viewBox', `${-left} ${-top} ${w + left + right} ${h + top + bottom}`);
     const defs = svg('defs'), rooms = svg('g'), lamps = [], windows = [];
     const finger = arranging ? 24 / plan.getScreenCTM().a : 0; // so many px a finger needs, whatever the size of the plan
@@ -228,7 +228,7 @@ export function simulator(root, card, setup, status) {
         if (selected?.id === r.id) {
           g.classList.add('selected');
           // Outside the corner: inside it would lie over lamps, windows and doors.
-          const size = Math.min(MARGIN.y, Math.max(8, finger)), tip = size * 0.45;
+          const size = Math.min(MARGIN, Math.max(8, finger)), tip = size * 0.45;
           grip = svg('g', { class: 'size', 'data-size': '', transform: `translate(${r.x + r.w} ${r.y + r.h})` },
             svg('rect', { width: size, height: size, fill: 'transparent' }), svg('path', { d: `M 1 ${tip} H ${tip} V 1 Z`, fill: 'var(--ink)' }));
         }
@@ -340,8 +340,8 @@ export function simulator(root, card, setup, status) {
 
   /* ---------- editing the floor plan ---------- */
   function moveRoom(room, x, y) {
-    room.x = Math.round(Math.min(home.floor.w + MARGIN.x - room.w, Math.max(-MARGIN.x, x)));
-    room.y = Math.round(Math.min(home.floor.h + MARGIN.y - room.h, Math.max(-MARGIN.y, y)));
+    room.x = Math.round(Math.min(home.floor.w + MARGIN - room.w, Math.max(-MARGIN, x)));
+    room.y = Math.round(Math.min(home.floor.h + MARGIN - room.h, Math.max(-MARGIN, y)));
   }
   function planPoint(e) {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform($('plan').getScreenCTM().inverse());
@@ -463,12 +463,12 @@ export function simulator(root, card, setup, status) {
 
   /* ---------- score ---------- */
   const AXIS = 20;
-  let rows = [], rateCells = [], valueCells = [];
+  let rows = [], cells = []; // cells: what changes for each lamp
   function buildScore() {
     const names = $('names'), rates = $('rates');
     names.replaceChildren(el('div', { className: 'axis-gap' }));
     rates.replaceChildren(el('div', { className: 'axis-gap', textContent: t('rate'), title: t('rate_hint') }));
-    rows = []; rateCells = []; valueCells = [];
+    rows = []; cells = [];
     for (const r of home.rooms) {
       rows.push({ room: r.id });
       const group = el('div', { role: 'group', ariaLabel: r.name }, el('div', { className: 'row-room', title: r.name }, el('span', { className: 'long', textContent: r.name }), ...(r.window ? [el('span', { className: 'facing', textContent: `\u00a0${t('facing')}` })] : [])));
@@ -478,12 +478,11 @@ export function simulator(root, card, setup, status) {
         if (l.room !== r.id) return;
         rows.push({ lamp: i });
         const box = el('input', { type: 'checkbox', checked: !l.muted, onchange: () => { l.muted = !box.checked || undefined; update(); } });
-        valueCells[i] = el('small');
-        const row = el('div', { className: 'row-lamp', title: l.entity_id }, el('label', {}, box, el('span', { textContent: l.name })), valueCells[i]);
-        row.classList.toggle('off', !!l.muted);
+        const value = el('small'), rate = el('span'), peak = el('small');
+        const row = el('div', { className: 'row-lamp', title: l.entity_id }, el('label', {}, box, el('span', { textContent: l.name })), value);
         group.append(row);
-        rateCells[i] = [el('span'), el('small')];
-        rates.append(el('div', { className: 'row-lamp' }, ...rateCells[i]));
+        rates.append(el('div', { className: 'row-lamp' }, rate, peak));
+        cells[i] = { row, value, rate, peak };
       });
     }
   }
@@ -497,15 +496,15 @@ export function simulator(root, card, setup, status) {
   }
   let scoreKey = '';
   function drawScore() {
-    const canvas = $('canvas'), css = getComputedStyle(root.host);
-    const px = name => parseFloat(css.getPropertyValue(name)), col = name => css.getPropertyValue(name).trim();
-    const roomH = px('--room-row'), lampH = px('--lamp-row');
-    const width = $('track').clientWidth, height = AXIS + rows.reduce((h, r) => h + (r.room ? roomH : lampH), 0);
-    const [a, b] = view(), ratio = window.devicePixelRatio || 1;
+    const width = $('track').clientWidth, [a, b] = view(), ratio = window.devicePixelRatio || 1;
     $('head').style.left = `${(now - a) / (b - a) * width}px`;
     const key = [width, ratio, a, b, result.stamp].join();
     if (key === scoreKey || !width) return;
     scoreKey = key;
+    const canvas = $('canvas'), css = getComputedStyle(root.host);
+    const px = name => parseFloat(css.getPropertyValue(name)), col = name => css.getPropertyValue(name).trim();
+    const roomH = px('--room-row'), lampH = px('--lamp-row');
+    const height = AXIS + rows.reduce((h, r) => h + (r.room ? roomH : lampH), 0);
     canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
     canvas.style.height = `${height}px`;
     const c = canvas.getContext('2d');
@@ -566,15 +565,12 @@ export function simulator(root, card, setup, status) {
       text = t(m < 1 ? 'just_arrived' : 'since', { room: roomOf(v.room).name, n: num(m) });
     } else text = t(now < path.arrive ? 'not_yet' : now >= path.bed ? 'all_off' : 'nobody');
     if ($('status').textContent !== text) $('status').textContent = text;
-    result.lamps.forEach(({ lamp, cmds, peak }, j) => {
+    result.lamps.forEach(({ lamp, cmds }, j) => {
       const s = Engine.stateAt(cmds, now);
-      valueCells[j].textContent = lamp.muted ? t('muted') : !s.on ? t(isOffline(lamp) ? 'off_offline' : 'off')
+      cells[j].value.textContent = lamp.muted ? t('muted') : !s.on ? t(isOffline(lamp) ? 'off_offline' : 'off')
         : `${percent(Math.max(1, s.b))}${s.k ? `, ${Math.round(s.k / 10) * 10} K` : s.hs ? `, ${t('colored')}` : ''}`;
-      rateCells[j][0].textContent = num(Engine.rateAt(cmds, now));
-      rateCells[j][1].textContent = t('peak', { n: num(peak) });
+      cells[j].rate.textContent = num(Engine.rateAt(cmds, now));
     });
-    $('track').setAttribute('aria-valuemin', result.from);
-    $('track').setAttribute('aria-valuemax', result.to);
     $('track').setAttribute('aria-valuenow', Math.round(now));
     $('track').setAttribute('aria-valuetext', `${Engine.clock(now)}, ${text}`);
   }
@@ -606,7 +602,12 @@ export function simulator(root, card, setup, status) {
     for (const sync of syncers) sync();
     $('seed').value = params.seed;
     $('source').value = home.recorded || reading ? 'recorded' : 'invented';
-    root.querySelectorAll('#names .row-lamp').forEach((row, i) => row.classList.toggle('off', !!home.lamps[rows.filter(r => !r.room)[i].lamp].muted));
+    $('track').setAttribute('aria-valuemin', result.from);
+    $('track').setAttribute('aria-valuemax', result.to);
+    result.lamps.forEach(({ lamp, peak }, i) => {
+      cells[i].row.classList.toggle('off', !!lamp.muted);
+      cells[i].peak.textContent = t('peak', { n: num(peak) });
+    });
     describeTotals();
     panel.clear();
     keep();
@@ -722,10 +723,11 @@ export function simulator(root, card, setup, status) {
   resized.observe($('track'));
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(true);
 
-  let offline = home.lamps.map(l => +isOffline(l)).join('');
+  const whoIsOffline = () => home.lamps.map(l => +isOffline(l)).join('');
+  let offline = whoIsOffline();
   return {
     refresh() { // called for every change in Home Assistant, so it does nothing most of the time
-      const next = home.lamps.map(l => +isOffline(l)).join('');
+      const next = whoIsOffline();
       if (next !== offline) { offline = next; describe(); panel.draw(); }
     },
     status: panel.status,

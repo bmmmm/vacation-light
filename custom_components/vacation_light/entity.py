@@ -1,4 +1,4 @@
-"""What both entities have in common."""
+"""What all entities have in common."""
 
 from __future__ import annotations
 
