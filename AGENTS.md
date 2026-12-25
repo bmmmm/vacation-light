@@ -8,8 +8,8 @@ lamps follow an invented evening. For everybody, not for one home.
 The card (`custom_components/vacation_light/www/`, plain JavaScript modules, no
 build step) calculates the whole plan in the browser. The integration
 (`player.py`) stores it and sends each command when it is due; it never plans or
-learns. `websocket.py` decides who may ask for what. The README has a table of
-all files.
+learns. `websocket.py` decides who may ask for what. `docs/development.md` has a
+table of all files.
 
 ## Build & test
 

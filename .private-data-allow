@@ -1,2 +1,4 @@
 # This test holds invented addresses to prove that its own check can fail.
 tests/test_general.py
+# compressed pictures: random bytes look like addresses
+docs/demo.gif
