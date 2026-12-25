@@ -207,6 +207,13 @@ test('the plan is what the player expects', () => {
   }
 });
 
+test('short trips go on after a stay in the only room they lead to', () => {
+  const home = { ...flat(), routine: [{ room: 'a2', min: 90 }, { room: 'a1', min: 120 }], detours: [{ room: 'a2', min: 5, weight: 1 }] };
+  const { visits } = Engine.run(home, params({ motion: { random: 0 } })).path;
+  const living = visits.findIndex(v => v.room === 'a1');
+  assert(living > 0 && visits.slice(living).some(v => v.room === 'a2'), visits.map(v => v.room).join());
+});
+
 test('evenings without light are replaced, and a plan without light is refused', () => {
   const only = id => { const home = flat(); for (const l of home.lamps) l.muted = l.entity_id !== id || undefined; return home; };
   const home = { ...only('light.bed'), detours: [], routine: [{ room: 'a1', min: 30 }] }, dates = ['2026-07-01', '2026-07-02', '2026-07-03'];

@@ -105,7 +105,7 @@ export const Engine = (() => {
       if (end - t < 900) next = Math.max(next, end + 240);
       while (next < end) {
         const d = pick(s.room);
-        if (!d) { next = Infinity; break; }
+        if (!d) { next = home.detours.length ? end + gap() : Infinity; break; } // already in the only room to go to, or there is none
         const len = d.min * 60 * Math.exp(0.5 * vary * normal(side));
         if (next + len + 240 > end) { next = end + gap(); break; }
         stays.push({ room: s.room, from: t, to: next }, { room: d.room, from: next, to: next + len });
