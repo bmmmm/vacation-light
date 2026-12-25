@@ -649,7 +649,7 @@ async def test_the_hour_that_comes_twice(hass, hass_storage, lamps, freezer, mon
     for _ in range(500):
         await asyncio.sleep(0)
     assert lamps.take() == [(DESK, 0 if fold else 90)]  # half past two is the first one
-    assert len(timers) == 1  # for the last command or for the end of the night
+    assert [when.isoformat() for when in timers] == [f"2026-10-25T0{fold}:30:00+00:00"]  # the last command, or an hour later the end of the night
 
 
 def test_times_are_those_on_the_wall(hass) -> None:

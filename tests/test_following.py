@@ -56,7 +56,7 @@ async def test_a_lamp_that_somebody_turns_on_stays_on_until_the_night_is_over(ha
     assert lamps.take() == [(DESK, 50), (DESK, 0)]
 
 
-async def test_home_assistant_was_off_when_the_vacation_ended(hass, hass_storage, lamps, at) -> None:
+async def test_home_assistant_was_off_when_the_vacation_ended(hass, hass_storage, lamps, at, problem) -> None:
     """The people are back and have their lamps on."""
     store(hass_storage, "plan", plan(night("2026-07-01", [18 * H, 0, 0, 90, None], [23 * H, 0, 0, 0, None])))
     hass.states.async_set(DESK, "on")
@@ -65,6 +65,8 @@ async def test_home_assistant_was_off_when_the_vacation_ended(hass, hass_storage
     entry = await begin(hass)
     await at("2026-07-03 19:01")
     assert entry.runtime_data.player.status is None and lamps.take() == []
+    await at("2026-07-03 19:30")
+    assert not problem()
 
 
 async def test_the_last_night_is_no_exception(hass, hass_storage, entry, evening_over, lamps, at) -> None:
@@ -280,10 +282,44 @@ async def test_a_state_that_is_only_assumed_settles_nothing(hass, entry, lamps, 
         await at(f"2026-07-01 18:0{minute}:50")
     for state in ("off", "on"):
         hass.states.async_set(DESK, state, {"assumed_state": True})
-    await at("2026-07-01 18:05")
+    await at("2026-07-01 18:05:28")
+    assert not problem()
+    await at("2026-07-01 18:05:30")  # five minutes since it said for the first time that it is off
     assert problem()
     hass.states.async_set(DESK, "on")
     await at("2026-07-01 18:06")
+    assert not problem()
+
+
+@pytest.mark.parametrize("before", ["off", "unavailable"])
+async def test_a_lamp_that_assumes_only_what_it_was_told(hass, entry, lamps, at, problem, before) -> None:
+    """What it was before its command does not count against it."""
+    hass.states.async_set(DESK, before)
+    await entry.runtime_data.player.async_start(plan(evening("2026-07-01")))
+    await at("2026-07-01 18:00")
+    hass.states.async_set(DESK, "on", {"assumed_state": True})
+    await at("2026-07-01 18:30")
+    assert not problem()
+    hass.states.async_set(DESK, "unavailable")
+    await at("2026-07-01 18:36")
+    assert problem()
+    hass.states.async_set(DESK, "on", {"assumed_state": True})
+    await at("2026-07-01 18:37")
+    assert not problem()
+
+
+async def test_the_next_command_is_another_question(hass, entry, lamps, at, problem) -> None:
+    """The lamp has denied that it is on. That it went off may be assumed."""
+    await entry.runtime_data.player.async_start(two())
+    await at("2026-07-01 18:00")
+    hass.states.async_set(DESK, "on", {"assumed_state": True})
+    hass.states.async_set(DESK, "off")
+    hass.states.async_set(DESK, "on", {"assumed_state": True})
+    await at("2026-07-01 18:30")
+    assert problem()
+    await at("2026-07-01 23:00")
+    hass.states.async_set(DESK, "off", {"assumed_state": True})
+    await at("2026-07-01 23:01")
     assert not problem()
 
 
@@ -301,6 +337,19 @@ async def test_before_the_first_command_no_lamp_is_wrong(hass, entry, lamps, at,
     await entry.runtime_data.player.async_start(two())
     hass.states.async_set(HALL, "on")
     await at("2026-07-01 17:59")
+    assert not problem()
+
+
+async def test_another_plan_that_begins_later(hass, entry, lamps, at, problem) -> None:
+    """The lamps of the plan before go off, then they belong to the people until the first command."""
+    lamps.obey = True
+    await entry.runtime_data.player.async_start(two())
+    await at("2026-07-01 18:00")
+    await entry.runtime_data.player.async_start(plan(evening("2026-07-03")))
+    await at("2026-07-01 18:01")
+    assert lamps.take() == [(DESK, 200), (DESK, 0)]
+    hass.states.async_set(DESK, "on")
+    await at("2026-07-01 18:30")
     assert not problem()
 
 

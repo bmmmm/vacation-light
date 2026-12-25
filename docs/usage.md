@@ -22,10 +22,13 @@ that is running goes on.
 - Every night is over an hour after its last command, or when the next one
   begins. Lamps of the plan that are on at that moment go off once, for example
   one that a timer in the app of its maker has turned on. Until then a lamp that
-  somebody turns on by hand stays on, unless its next command turns it off.
+  somebody turns on by hand stays on, unless its next command turns it off. If
+  Home Assistant is not running when the last night ends, that night turns nothing
+  off: people may be back by then.
 - A lamp that cannot be reached is caught up on as soon as it is back, also when
   it still has to go off after the vacation. A light group counts as reachable
-  as long as one of its lamps is, so a missing member is not caught up on.
+  as long as one of its lamps is, so a missing member is not caught up on and is
+  no problem for the sensor below.
   Choose the lamps themselves instead of the group.
 - The vacation ends with its last night, so an hour after the last command.
   Afterwards only lamps that have not taken their off command yet get it again.
@@ -65,9 +68,10 @@ that is running goes on.
 - `binary_sensor` "Problem" goes on when a lamp has been on or off against the plan
   for five minutes: it ignores its commands, has no power while it should be on, or
   somebody has switched it by hand. It goes off when every lamp is as planned
-  again. Brightness and color do not count, many lamps report them a little off. If
-  a lamp has said itself that it is wrong, a state that its integration only assumes
-  does not settle that. Which lamp it is stands in the log of Home Assistant, not in
+  again or the vacation is ended, and starts anew when Home Assistant restarts.
+  Brightness and color do not count, many lamps report them a little off. If a lamp
+  itself has reported that it did not follow, a state that its integration only
+  assumes does not settle that. Which lamp it is stands in the log of Home Assistant, not in
   the sensor, because everybody who is logged in can read that one. To get a message
   on your phone:
 
