@@ -53,7 +53,7 @@ export function vacationPanel(card, status, offer) {
     draw(); // midnight may have passed
     if (!begin.disabled) ask(() => {
       const { plan, problem } = offer.draft(dates());
-      if (problem) throw new Error(say(problem));
+      if (problem) throw { problem: say(problem) };
       return { type: 'vacation_light/start', plan };
     });
   };

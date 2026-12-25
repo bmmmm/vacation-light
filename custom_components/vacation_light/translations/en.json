@@ -7,6 +7,9 @@
       }
     }
   },
+  "exceptions": {
+    "not_running": { "message": "Vacation Light is not running" }
+  },
   "entity": {
     "binary_sensor": { "active": { "name": "Vacation" }, "problem": { "name": "Problem" } },
     "button": { "stop": { "name": "End vacation" } }

@@ -799,6 +799,19 @@ async def test_without_an_entry_the_card_gets_an_error(hass, hass_ws_client, cap
     assert not [r for r in caplog.records if r.levelname == "ERROR"]  # the card asks every ten seconds
 
 
+async def test_the_card_can_translate_that_nothing_is_running(hass, entry, hass_ws_client) -> None:
+    client, player = await hass_ws_client(hass), entry.runtime_data.player
+    await hass.config_entries.async_unload(entry.entry_id)
+    for message in (saving(SETUP), {"type": f"{DOMAIN}/start", "plan": two()}, {"type": f"{DOMAIN}/stop"}):
+        await client.send_json_auto_id(message)
+        error = (await client.receive_json())["error"]
+        assert (error["translation_domain"], error["translation_key"]) == (DOMAIN, "not_running")
+        assert error["message"] == "Vacation Light is not running"
+    with pytest.raises(HomeAssistantError) as closed:  # unloaded while the command was waiting
+        await player.async_stop()
+    assert closed.value.translation_key == "not_running"
+
+
 def test_a_changed_card_gets_a_new_address(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(integration, "WWW", tmp_path)
     (tmp_path / "card.js").write_text("1")

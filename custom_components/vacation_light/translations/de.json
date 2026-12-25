@@ -7,6 +7,9 @@
       }
     }
   },
+  "exceptions": {
+    "not_running": { "message": "Die Integration „Urlaubslicht“ läuft gerade nicht" }
+  },
   "entity": {
     "binary_sensor": { "active": { "name": "Urlaub" }, "problem": { "name": "Problem" } },
     "button": { "stop": { "name": "Urlaub beenden" } }

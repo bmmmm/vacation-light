@@ -10,6 +10,7 @@ import { Learner } from '../custom_components/vacation_light/www/learner.js';
 import { MAX, MIN, addOpening, centre, hubOf, moveEntrance, moveOpening, nearest, openingLength, openingsOf, removeOpening, resize, trim, wallLength } from '../custom_components/vacation_light/www/plan.js';
 import { answered, buildHome, describeLamp, firstParams, guessUse, routineFor, survey } from '../custom_components/vacation_light/www/setup.js';
 import { MAX_BYTES, datesBetween, draft, keepable, later, obstacles, reason, secretChance, today } from '../custom_components/vacation_light/www/vacation.js';
+import { vacationPanel } from '../custom_components/vacation_light/www/panel.js';
 
 const RGB = { friendly_name: 'Ball', supported_color_modes: ['color_temp', 'hs'], min_color_temp_kelvin: 2000, max_color_temp_kelvin: 6500 };
 const area = (area_id, name) => [area_id, { area_id, name }];
@@ -271,12 +272,31 @@ test('real evenings never leave the browser', () => {
 
 test('every kind of error gets a readable reason', () => {
   const t = translator('en');
-  assert.equal(reason({ code: 'invalid_format', message: 'This plan is not valid' }, t), 'This plan is not valid');
-  assert.equal(reason(new Error('too large'), t), 'too large');
-  assert.equal(reason({ code: 'unauthorized' }, t), 'unauthorized');
+  assert.equal(reason(new Error('too large'), t), 'unexpected error (too large)');
+  assert.equal(reason({ code: 'strange' }, t), 'unexpected error (strange)');
   for (const lost of [3, { type: 'result', success: false, error: { code: 3, message: 'Connection lost' } }]) assert.equal(reason(lost, t), 'no connection');
   assert.equal(reason({ code: 'evening_over', message: 'whatever' }, translator('de')), 'Der letzte Abend ist schon vorbei.');
-  assert.equal(reason(undefined, t), 'undefined');
+  assert.equal(reason(undefined, t), 'unexpected error (undefined)');
+  const german = (code, more) => reason({ code, message: 'English', ...more }, translator('de'));
+  const stopped = german('home_assistant_error', { translation_domain: 'vacation_light', translation_key: 'not_running' });
+  assert.equal(stopped, 'Die Integration „Urlaubslicht“ läuft gerade nicht.');
+  assert.equal(german('unknown_command'), stopped); // Home Assistant starts and has not loaded it yet
+  assert.equal(german('invalid_format'), 'Home Assistant nimmt die Daten nicht an. Lade die Seite neu und versuche es noch einmal.');
+  assert.equal(german('unauthorized'), 'Das darf nur, wer Home Assistant verwaltet.');
+  assert.equal(german('timeout'), 'Home Assistant hat nicht rechtzeitig geantwortet.');
+  assert.equal(german('home_assistant_error'), 'unerwarteter Fehler (English)');
+});
+
+test('a start that the card itself refuses says why, without calling it unexpected', async () => {
+  const made = [], node = () => ({ isConnected: true, focus() {}, append() {}, setAttribute() {}, replaceChildren(...kids) { this.kids = kids; } });
+  globalThis.document = { createElement: () => { made.push(node()); return made.at(-1); } };
+  try {
+    const card = { t: translator('de'), language: 'de', hass: { config: { time_zone: 'Europe/Berlin' }, callWS: () => assert.fail('nothing is sent') } };
+    vacationPanel(card, null, { stops: () => [], notes: () => [], draft: () => ({ problem: 'vacation_dark' }) });
+    made.find(({ id }) => id === 'begin').onclick();
+    await new Promise(setImmediate);
+    assert.equal(made.find(({ id }) => id === 'vacation-notes').kids[0].textContent, `Das hat nicht geklappt: ${translator('de')('vacation_dark')}`);
+  } finally { delete globalThis.document; }
 });
 
 const seeded = seed => () => (seed = (seed * 48271) % 2147483647) / 2147483647;

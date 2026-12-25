@@ -51,8 +51,11 @@ export function draft(home, params, dates) {
 }
 
 // Home Assistant's errors come as an answer, as a message with an answer in it, or as a bare number. 3: connection lost.
-const REASONS = { 3: 'lost', evening_over: 'over' };
+// Its commands are unknown until the integration has been loaded.
+const REASONS = { 3: 'lost', evening_over: 'over', unknown_command: 'not_running', invalid_format: 'not_accepted', unauthorized: 'not_allowed', timeout: 'too_slow' };
 export function reason(err, t) {
-  const { code, message } = err?.error || err || {}, key = REASONS[code ?? err];
-  return key ? t(key) : message || String(code ?? err);
+  const { code, message, translation_key, problem } = err?.error || err || {};
+  if (problem) return problem; // from the card itself, in the language of the card
+  const key = translation_key === 'not_running' ? translation_key : REASONS[code ?? err];
+  return key ? t(key) : t('unexpected', { error: message || String(code ?? err) });
 }

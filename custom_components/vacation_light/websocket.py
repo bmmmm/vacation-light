@@ -10,13 +10,12 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, MAX_NIGHTS, SIGNAL_CHANGED
-from .player import due_at
+from .player import NotRunning, due_at
 
 LONGEST = 2 * 86400  # seconds after midnight; evenings run into the next day
 
@@ -100,7 +99,7 @@ def _runtime(hass: HomeAssistant) -> Any:
     for entry in hass.config_entries.async_entries(DOMAIN):
         if runtime := getattr(entry, "runtime_data", None):
             return runtime
-    raise HomeAssistantError("Vacation Light is not running")
+    raise NotRunning
 
 
 @callback
@@ -123,13 +122,13 @@ def async_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         if not hass.config_entries.async_entries(DOMAIN):  # removed
             connection.send_event(msg["id"], None)
             return
-        with suppress(HomeAssistantError):  # reloading; it tells again when it is back
+        with suppress(NotRunning):  # reloading; it tells again when it is back
             runtime = _runtime(hass)
             connection.send_event(msg["id"], {"setup": runtime.setup if connection.user.is_admin else None, "status": runtime.player.status})
 
     try:
         _runtime(hass)
-    except HomeAssistantError as err:  # the card asks again and again, that is nothing for the log
+    except NotRunning as err:  # the card asks again and again, that is nothing for the log
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, str(err))
         return
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_CHANGED, tell)

@@ -40,6 +40,13 @@ Command = list[Any]
 OFF: Command = [0, 0, 0, 0, None]
 
 
+class NotRunning(HomeAssistantError):
+    """The integration is not set up or has been unloaded. The card translates it by its key."""
+
+    def __init__(self) -> None:
+        super().__init__(translation_domain=DOMAIN, translation_key="not_running")
+
+
 def plan_store(hass: HomeAssistant) -> Store[dict[str, Any]]:
     """Return the store of the plan; the file is readable for Home Assistant only."""
     return Store(hass, 1, f"{DOMAIN}.plan", private=True, atomic_writes=True)
@@ -137,7 +144,7 @@ class Player:
     async def _async_switch(self, plan: dict[str, Any] | None) -> None:
         async with self._lock:
             if self._closed:
-                raise HomeAssistantError("Vacation Light is not running")
+                raise NotRunning
             self._async_play(plan)
             await self._async_write_plan()
 
